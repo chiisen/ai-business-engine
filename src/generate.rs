@@ -98,6 +98,11 @@ fn render(s: &Value) -> Result<Files> {
             "web/index.html",
             include_str!("../templates/web/index.html"),
         ),
+        ("web/i18n.ts", include_str!("../templates/web/i18n.ts")),
+        (
+            "web/settings.ts",
+            include_str!("../templates/web/settings.ts"),
+        ),
         ("web/main.ts", include_str!("../templates/web/main.ts")),
         ("web/style.css", include_str!("../templates/web/style.css")),
     ] {
@@ -114,6 +119,10 @@ fn render(s: &Value) -> Result<Files> {
     files.insert(
         "web/revenue.ts".into(),
         include_str!("../templates/web/revenue.ts").into(),
+    );
+    files.insert(
+        "src/preferences.rs".into(),
+        include_str!("../templates/src/preferences.rs").into(),
     );
     files.insert("src/stdio.rs".into(), include_str!("stdio.rs").into());
     files.insert(
@@ -154,7 +163,7 @@ fn render(s: &Value) -> Result<Files> {
     files.insert("web/layout.ts".into(),format!("import {{ref}} from 'vue'\nexport type Block={{type:string,bind?:string,permission?:string,source?:string,id?:string,filter?:string,default?:string}}\nexport const blocks=ref<Block[]>({blocks} as Block[])\n"));
     files.insert(
         "web/studio.ts".into(),
-        "export const editor=()=>null\n".into(),
+        "export const project=null\nexport const editor=()=>null\n".into(),
     );
     files.insert(
         "src/analytics.rs".into(),
@@ -308,8 +317,9 @@ fn isolated(studio: bool) -> Result<(tempfile::TempDir, Command)> {
         files.insert(
             "web/studio.ts".into(),
             format!(
-                "let revision='{}'\n{}",
+                "let revision='{}'\nexport const project={}\n{}",
                 hash(&spec.to_string()),
+                spec["project"],
                 include_str!("../templates/web/studio.ts")
             ),
         );
@@ -484,7 +494,18 @@ pub fn build(release: bool) -> Result<Value> {
 pub fn studio() -> Result<()> {
     use std::process::Stdio;
     let (_temp, mut cmd) = isolated(true)?;
-    cmd.env("PROJECT", std::env::current_dir()?)
+    let preferences = match std::env::var_os("BUSINESS_ENGINE_STUDIO_PREFERENCES") {
+        Some(path) => std::path::absolute(path)?,
+        None => {
+            let dir = std::env::home_dir()
+                .ok_or("could not locate the user directory")?
+                .join(".ai-business-engine");
+            fs::create_dir_all(&dir)?;
+            dir.join("preferences.sqlite")
+        }
+    };
+    cmd.env("STUDIO_PREFERENCES", preferences)
+        .env("PROJECT", std::env::current_dir()?)
         .env("BUILDER", std::env::current_exe()?)
         .stderr(Stdio::inherit());
     if std::env::var_os("DEMO_HEADLESS").is_none() {

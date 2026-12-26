@@ -29,3 +29,6 @@ select{padding:9px;font:inherit;border-radius:8px;border:1px solid var(--field);
 input{color:var(--text);background:var(--surface)}
 input::placeholder{color:var(--subtle)}
 circle:focus{stroke:var(--focus);stroke-width:4}
+.settings label{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;max-width:26rem}
+.settings label+label{margin-top:16px}
+.settings output:not(:empty){display:block;margin-top:16px}
