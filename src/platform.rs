@@ -1,0 +1,398 @@
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{BufRead, BufReader, Read, Write},
+    net::{TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+use super::{Result, init_spec, read_at};
+
+const MAX_BODY: usize = 65_536;
+const MAX_RECENT: usize = 10;
+const HTML: &str = include_str!("platform.html");
+
+fn home_dir() -> Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("BUSINESS_ENGINE_HOME") {
+        let path = std::path::absolute(dir)?;
+        fs::create_dir_all(&path)?;
+        return Ok(path);
+    }
+    let dir = std::env::home_dir()
+        .ok_or("could not locate the user directory")?
+        .join(".ai-business-engine");
+    fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+fn prefs_path(home: &Path) -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("BUSINESS_ENGINE_STUDIO_PREFERENCES") {
+        let path = std::path::absolute(path)?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        return Ok(path);
+    }
+    Ok(home.join("preferences.sqlite"))
+}
+
+fn open_store(path: &Path) -> Result<Connection> {
+    let db = Connection::open(path)?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS platform_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    )?;
+    Ok(db)
+}
+
+fn load_prefs(db: &Connection) -> Result<BTreeMap<String, String>> {
+    let mut stmt = db.prepare("SELECT key, value FROM preferences")?;
+    let map = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<BTreeMap<String, String>>>()?;
+    Ok(map)
+}
+
+fn get_state(db: &Connection, key: &str) -> Result<Option<String>> {
+    let mut stmt = db.prepare("SELECT value FROM platform_state WHERE key = ?1")?;
+    let mut rows = stmt.query([key])?;
+    Ok(rows.next()?.map(|r| r.get(0)).transpose()?)
+}
+
+fn set_state(db: &Connection, key: &str, value: &str) -> Result<()> {
+    db.execute(
+        "INSERT INTO platform_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = ?2",
+        [key, value],
+    )?;
+    Ok(())
+}
+
+fn record_project(db: &Connection, name: &str, path: &Path, spec_version: &str) -> Result<Value> {
+    let canonical = path.canonicalize()?;
+    let entry = json!({
+        "name": name,
+        "path": canonical.to_string_lossy(),
+        "spec_version": spec_version,
+    });
+    let mut recent: Vec<Value> = get_state(db, "recent_projects")?
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    let target = entry["path"].as_str().unwrap_or("");
+    recent.retain(|item| item["path"].as_str() != Some(target));
+    recent.insert(0, entry.clone());
+    recent.truncate(MAX_RECENT);
+    set_state(db, "recent_projects", &serde_json::to_string(&recent)?)?;
+    set_state(db, "current_project", &serde_json::to_string(&entry)?)?;
+    Ok(entry)
+}
+
+fn state_json(db: &Connection, default_root: &Path) -> Result<Value> {
+    let preferences = load_prefs(db)?;
+    let current_project: Value = get_state(db, "current_project")?
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or(Value::Null);
+    let recent_projects: Vec<Value> = get_state(db, "recent_projects")?
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    Ok(json!({
+        "preferences": preferences,
+        "current_project": current_project,
+        "recent_projects": recent_projects,
+        "default_projects_dir": default_root.to_string_lossy(),
+    }))
+}
+
+fn browse(url: &str) {
+    if std::env::var_os("DEMO_HEADLESS").is_some() {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let mut cmd = Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let mut cmd = Command::new("xdg-open");
+    if cmd.arg(url).spawn().is_err() {
+        eprintln!("請用瀏覽器開啟上方網址");
+    }
+}
+
+fn valid_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some('a'..='z'))
+        && chars.all(|c| matches!(c, 'a'..='z' | '0'..='9' | '_' | '-'))
+}
+
+fn respond(
+    stream: &mut TcpStream,
+    status: &str,
+    content_type: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
+    let header = format!(
+        "HTTP/1.1 {status}\r\n\
+         Content-Type: {content_type}\r\n\
+         Content-Length: {}\r\n\
+         X-Frame-Options: DENY\r\n\
+         X-Content-Type-Options: nosniff\r\n\
+         Cache-Control: no-store\r\n\
+         Connection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes())?;
+    stream.write_all(body)?;
+    stream.flush()
+}
+
+fn json_reply(stream: &mut TcpStream, status: &str, value: &Value) -> std::io::Result<()> {
+    let body = serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec());
+    respond(stream, status, "application/json; charset=utf-8", &body)
+}
+
+fn handle(
+    stream: &mut TcpStream,
+    db: &Connection,
+    default_root: &Path,
+    host: &str,
+    origin: &str,
+) -> Result<()> {
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line)? == 0 {
+        return Ok(());
+    }
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("");
+
+    let mut headers = BTreeMap::new();
+    let mut content_length = 0usize;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line)? == 0 {
+            break;
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_string();
+            if key == "content-length" {
+                content_length = val.parse::<usize>().unwrap_or(MAX_BODY + 1);
+            }
+            headers.insert(key, val);
+        }
+    }
+
+    let req_host = headers.get("host").map(String::as_str);
+    let req_origin = headers.get("origin").map(String::as_str);
+    let sec_fetch = headers.get("sec-fetch-site").map(String::as_str);
+    let csrf = headers.get("x-platform-request").map(String::as_str);
+    if req_host != Some(host)
+        || req_origin.is_some_and(|o| o != origin)
+        || sec_fetch.is_some_and(|s| !matches!(s, "same-origin" | "none"))
+        || (method != "GET" && (req_origin != Some(origin) || csrf != Some("1")))
+    {
+        json_reply(stream, "403 Forbidden", &json!({"error": "forbidden"}))?;
+        return Ok(());
+    }
+
+    if content_length > MAX_BODY {
+        json_reply(
+            stream,
+            "413 Payload Too Large",
+            &json!({"error": "payload too large"}),
+        )?;
+        return Ok(());
+    }
+    let mut body = vec![0u8; content_length];
+    if content_length > 0 {
+        reader.read_exact(&mut body)?;
+    }
+
+    match (method, path) {
+        ("GET", "/") => {
+            respond(
+                stream,
+                "200 OK",
+                "text/html; charset=utf-8",
+                HTML.as_bytes(),
+            )?;
+        }
+        ("GET", "/api/state") => {
+            let payload = state_json(db, default_root)?;
+            json_reply(stream, "200 OK", &payload)?;
+        }
+        ("POST", "/api/preferences") => {
+            let value: Value = match serde_json::from_slice(&body) {
+                Ok(v) => v,
+                Err(_) => {
+                    json_reply(stream, "400 Bad Request", &json!({"error": "invalid json"}))?;
+                    return Ok(());
+                }
+            };
+            let field = value["field"].as_str().unwrap_or("");
+            let setting = value["value"].as_str().unwrap_or("");
+            let valid = matches!(
+                (field, setting),
+                ("theme", "system" | "light" | "dark") | ("language", "zh-TW" | "en")
+            );
+            if !valid {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "invalid preference"}),
+                )?;
+                return Ok(());
+            }
+            db.execute(
+                "INSERT INTO preferences VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = ?2",
+                [field, setting],
+            )?;
+            respond(stream, "204 No Content", "text/plain", b"")?;
+        }
+        ("POST", "/api/projects/create") => {
+            let value: Value = match serde_json::from_slice(&body) {
+                Ok(v) => v,
+                Err(_) => {
+                    json_reply(stream, "400 Bad Request", &json!({"error": "invalid json"}))?;
+                    return Ok(());
+                }
+            };
+            let name = value["name"].as_str().unwrap_or("").trim();
+            if !valid_name(name) {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "invalid project name"}),
+                )?;
+                return Ok(());
+            }
+            let parent = match value["parent"].as_str().map(str::trim) {
+                Some(raw) if !raw.is_empty() => {
+                    let p = PathBuf::from(raw);
+                    if !fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
+                        json_reply(
+                            stream,
+                            "400 Bad Request",
+                            &json!({"error": "parent directory unavailable"}),
+                        )?;
+                        return Ok(());
+                    }
+                    p
+                }
+                _ => {
+                    fs::create_dir_all(default_root)?;
+                    default_root.to_path_buf()
+                }
+            };
+            let target = parent.join(name);
+            if target.try_exists()? || target.is_symlink() {
+                json_reply(
+                    stream,
+                    "409 Conflict",
+                    &json!({"error": "project directory already exists"}),
+                )?;
+                return Ok(());
+            }
+            let spec = init_spec(&target, name)?;
+            let version = spec["spec_version"].as_str().unwrap_or("0.1");
+            record_project(db, name, &target, version)?;
+            let payload = state_json(db, default_root)?;
+            json_reply(stream, "201 Created", &payload)?;
+        }
+        ("POST", "/api/projects/open") => {
+            let value: Value = match serde_json::from_slice(&body) {
+                Ok(v) => v,
+                Err(_) => {
+                    json_reply(stream, "400 Bad Request", &json!({"error": "invalid json"}))?;
+                    return Ok(());
+                }
+            };
+            let raw = value["path"].as_str().unwrap_or("").trim();
+            if raw.is_empty() {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "project path required"}),
+                )?;
+                return Ok(());
+            }
+            let dir = PathBuf::from(raw);
+            if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "project directory unavailable"}),
+                )?;
+                return Ok(());
+            }
+            let spec = match read_at(&dir) {
+                Ok(s) => s,
+                Err(_) => {
+                    json_reply(
+                        stream,
+                        "400 Bad Request",
+                        &json!({"error": "invalid or missing project.json"}),
+                    )?;
+                    return Ok(());
+                }
+            };
+            let name = spec["project"].as_str().unwrap_or("project");
+            let version = spec["spec_version"].as_str().unwrap_or("0.1");
+            record_project(db, name, &dir, version)?;
+            let payload = state_json(db, default_root)?;
+            json_reply(stream, "200 OK", &payload)?;
+        }
+        ("POST", "/api/projects/close") => {
+            db.execute(
+                "DELETE FROM platform_state WHERE key = 'current_project'",
+                [],
+            )?;
+            let payload = state_json(db, default_root)?;
+            json_reply(stream, "200 OK", &payload)?;
+        }
+        _ => {
+            json_reply(stream, "404 Not Found", &json!({"error": "not found"}))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn serve() -> Result<()> {
+    let home = home_dir()?;
+    let default_root = home.join("projects");
+    let db = open_store(&prefs_path(&home)?)?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let host = listener.local_addr()?.to_string();
+    let origin = format!("http://{host}");
+    eprintln!("{origin}");
+    browse(&origin);
+    for incoming in listener.incoming() {
+        let mut stream = match incoming {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+        let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+        if let Err(err) = handle(&mut stream, &db, &default_root, &host, &origin) {
+            let _ = json_reply(
+                &mut stream,
+                "500 Internal Server Error",
+                &json!({"error": err.to_string()}),
+            );
+        }
+    }
+    Ok(())
+}

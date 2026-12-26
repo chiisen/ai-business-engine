@@ -102,6 +102,8 @@ Windows ARM64 需先驗證原生 Rust、Node 和瀏覽器工具鏈。macOS x64 �
 
 ## Studio
 
+直接執行 `business-engine`（或 `business-engine platform`）可啟動獨立平台入口，顯示首頁儀表板、建立／開啟專案、最近專案與系統設定。尚未開放的模組於導覽明確標示「尚未開放」，`payment-demo` 仍維持為可獨立執行的展示成品。平台預設將偏好與最近專案存於使用者目錄下的 `.ai-business-engine/preferences.sqlite`（可用 `BUSINESS_ENGINE_HOME` 指定資料目錄，或用 `BUSINESS_ENGINE_STUDIO_PREFERENCES` 指定偏好資料庫）。
+
 在展示專案目錄執行 `business-engine studio`，以拖拉或上移、下移調整首頁積木。統計卡片與趨勢圖可選擇實收、退款或淨收款。預覽使用隔離的種子資料與相同 Vue 元件。儲存僅更新規格，不覆寫生成成品。偵測到其他工具已儲存的版本時會拒絕寫入，請重新啟動編輯器讀取最新版本。測試時以 `node templates/web/studio-check.mjs 預覽網址` 驗證拖拉、綁定與版本衝突，僅在拋棄式專案執行此測試。
 
 在 Studio 或本機管理介面開啟「系統設定」，可選擇跟隨系統、淺色或深色，以及繁體中文或英文。首次使用跟隨系統並顯示繁體中文。切換會保留開啟的專案、訂單篩選、分頁與未儲存內容。語系資源內嵌在成品，可離線使用。

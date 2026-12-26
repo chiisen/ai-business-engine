@@ -129,3 +129,15 @@ with tempfile.TemporaryDirectory() as tmp:
     import shutil
     shutil.copyfile(root/'.payment-demo/demo.sqlite',standalone)
     assert subprocess.run([binary,'standalone'],cwd=root,capture_output=True,timeout=10).returncode!=0
+    platform_home=root/'platform-home'
+    with subprocess.Popen([engine,'platform'],cwd=root,
+                          env=dict(os.environ,BUSINESS_ENGINE_HOME=str(platform_home)),
+                          stderr=subprocess.PIPE,text=True) as plat:
+        try:
+            plat_url=plat.stderr.readline().strip()
+            assert plat_url.startswith('http://127.0.0.1:'),plat_url
+            subprocess.run(['node',str(Path('templates/web/platform-check.mjs').resolve()),plat_url,str(root)],
+                           cwd=Path('templates/web'),check=True)
+        finally:
+            plat.terminate()
+    print('Platform dashboard passed',flush=True)

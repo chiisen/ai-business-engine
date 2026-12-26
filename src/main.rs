@@ -1,4 +1,5 @@
 mod generate;
+mod platform;
 mod stdio;
 use business_engine::{SCHEMA, parse, validate};
 use serde_json::{Value, json};
@@ -30,15 +31,12 @@ fn save(root: &Path, v: &Value, new: bool) -> Result<()> {
     Ok(())
 }
 
-fn init(root: &Path) -> Result<Value> {
+fn init_spec(root: &Path, name: &str) -> Result<Value> {
     let mut spec = parse(include_str!("../examples/payment-demo.json"))?;
-    if root != Path::new(".") {
-        let name = root.to_str().ok_or("invalid name")?;
-        spec["project"] = json!(name);
-        validate(&spec)?;
-        if !root.exists() {
-            fs::create_dir(root)?;
-        }
+    spec["project"] = json!(name);
+    validate(&spec)?;
+    if !root.exists() {
+        fs::create_dir(root)?;
     }
     if !root.symlink_metadata()?.is_dir() || root.read_dir()?.next().is_some() {
         return Err("expected an empty project directory".into());
@@ -47,11 +45,29 @@ fn init(root: &Path) -> Result<Value> {
     Ok(spec)
 }
 
-fn read() -> Result<Value> {
-    if !fs::symlink_metadata(FILE)?.is_file() {
+fn init(root: &Path) -> Result<Value> {
+    if root == Path::new(".") {
+        let spec = parse(include_str!("../examples/payment-demo.json"))?;
+        if !root.symlink_metadata()?.is_dir() || root.read_dir()?.next().is_some() {
+            return Err("expected an empty project directory".into());
+        }
+        save(root, &spec, true)?;
+        return Ok(spec);
+    }
+    let name = root.to_str().ok_or("invalid name")?;
+    init_spec(root, name)
+}
+
+fn read_at(root: &Path) -> Result<Value> {
+    let path = root.join(FILE);
+    if !fs::symlink_metadata(&path)?.is_file() {
         return Err("expected regular project.json".into());
     }
-    Ok(parse(&fs::read_to_string(FILE)?)?)
+    Ok(parse(&fs::read_to_string(path)?)?)
+}
+
+fn read() -> Result<Value> {
+    read_at(Path::new("."))
 }
 
 fn tools() -> Vec<Value> {
@@ -234,6 +250,8 @@ fn lock_spec() -> Result<fs::File> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
+        [] => platform::serve(),
+        [cmd] if cmd == "platform" => platform::serve(),
         [cmd] if cmd == "studio" => generate::studio(),
         [cmd] if cmd == "studio-save" => {
             let body: Value = serde_json::from_reader(std::io::stdin())?;
@@ -270,7 +288,7 @@ fn main() -> Result<()> {
                 call(&mut preview, name, args)
             })
         }
-        _ => Err("usage: business-engine new NAME | build NAME | mcp".into()),
+        _ => Err("usage: business-engine [platform | studio | new NAME | build NAME | mcp]".into()),
     }
 }
 

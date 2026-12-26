@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Business Engine</title>
+<style>
+:root{color-scheme:light;--text:#163746;--bg:#f2f6f7;--accent:#116452;--surface:#fff;--border:#d7e3e5;--field:#849b9e;--action:#006957;--muted:#e7efee;--dim:#536667;--focus:#c76313;--badge:#d8f5e9;--badge-text:#17564b;--subtle:#516b78;--danger:#9e2a2b}
+:root[data-theme=dark]{color-scheme:dark;--text:#e3edf0;--bg:#0c1b24;--accent:#72e0bc;--surface:#132a37;--border:#345160;--field:#7194a2;--action:#006957;--muted:#293f48;--dim:#acbec2;--focus:#ffd067;--badge:#1f4841;--badge-text:#a4f7e7;--subtle:#b4ced9;--danger:#ff8f8f}
+:root{font:16px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;color:var(--text);background:var(--bg)}
+*{box-sizing:border-box}
+body{margin:0}
+.skip{position:absolute;left:-9999px;top:0;background:var(--action);color:#fff;padding:8px 14px;border-radius:0 0 8px 0;z-index:10}
+.skip:focus{left:0}
+.shell{max-width:1080px;margin:auto;padding:clamp(16px,4vw,48px)}
+header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+.brand small{color:var(--accent);letter-spacing:.14em;font-weight:700;display:block}
+.brand h1{margin:2px 0 0;font-size:clamp(1.35rem,3vw,1.9rem)}
+.current{font-size:.92rem;color:var(--subtle)}
+.current strong{color:var(--text)}
+nav{display:flex;flex-wrap:wrap;gap:8px;padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:14px;margin-bottom:24px;align-items:center}
+nav button,nav a{border-radius:8px;border:1px solid transparent;padding:8px 12px;font:inherit;cursor:pointer;background:transparent;color:var(--text);text-decoration:none}
+nav button[aria-current=page]{background:var(--action);color:#fff}
+nav button:hover:not([aria-current=page]){background:var(--muted)}
+.upcoming{display:inline-flex;align-items:center;gap:6px;padding:8px 10px;border-radius:8px;color:var(--dim);font-size:.92rem;background:var(--muted)}
+.badge{font-size:.75rem;padding:2px 6px;border-radius:999px;background:var(--badge);color:var(--badge-text);font-weight:600}
+.upcoming .badge{background:var(--surface);color:var(--dim);border:1px solid var(--border)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}
+section{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:clamp(14px,3vw,24px);margin-bottom:16px}
+h2{margin:0 0 12px;font-size:1.18rem}
+p{margin:0 0 12px;color:var(--subtle)}
+label{display:block;font-weight:600;margin:10px 0 4px}
+input,select,button{font:inherit;border-radius:8px;border:1px solid var(--field);padding:9px 12px}
+input,select{width:100%;color:var(--text);background:var(--surface)}
+button.primary{background:var(--action);color:#fff;border-color:transparent;cursor:pointer;margin-top:12px}
+button.secondary{background:transparent;color:var(--text);border-color:var(--field);cursor:pointer}
+button:disabled{background:var(--muted);color:var(--dim);cursor:default}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.hint{font-size:.85rem;color:var(--subtle);margin-top:6px;overflow-wrap:anywhere}
+.status{min-height:1.4em;margin-top:10px;font-size:.95rem}
+.status.error{color:var(--danger)}
+ul.recent{list-style:none;padding:0;margin:0}
+ul.recent li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 0;border-top:1px solid var(--border)}
+ul.recent li:first-child{border-top:0}
+.meta{min-width:0;flex:1;overflow-wrap:anywhere}
+.meta small{display:block;color:var(--subtle);font-size:.85rem}
+.empty{padding:20px 0;text-align:center;color:var(--subtle)}
+.settings label{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:26rem;margin:12px 0}
+.settings select{width:auto;min-width:10rem}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<a class="skip" href="#main" id="skip-link">跳至主要內容</a>
+<div class="shell">
+  <header>
+    <div class="brand">
+      <small>AI BUSINESS ENGINE</small>
+      <h1 id="page-title" tabindex="-1">首頁儀表板</h1>
+    </div>
+    <div class="current" id="current-indicator">尚未開啟專案</div>
+  </header>
+
+  <nav id="main-nav" aria-label="主導覽">
+    <button type="button" id="nav-home" aria-current="page">首頁</button>
+    <button type="button" id="nav-settings">系統設定</button>
+    <span class="upcoming" aria-disabled="true"><span data-i18n="templates">範本庫</span><span class="badge" data-i18n="soon">尚未開放</span></span>
+    <span class="upcoming" aria-disabled="true"><span data-i18n="studio">Studio</span><span class="badge" data-i18n="soon">尚未開放</span></span>
+    <span class="upcoming" aria-disabled="true"><span data-i18n="aiChat">AI 對話</span><span class="badge" data-i18n="soon">尚未開放</span></span>
+    <span class="upcoming" aria-disabled="true"><span data-i18n="database">資料庫</span><span class="badge" data-i18n="soon">尚未開放</span></span>
+    <span class="upcoming" aria-disabled="true"><span data-i18n="permissions">權限</span><span class="badge" data-i18n="soon">尚未開放</span></span>
+    <span class="upcoming" aria-disabled="true"><span data-i18n="release">發布</span><span class="badge" data-i18n="soon">尚未開放</span></span>
+  </nav>
+
+  <main id="main">
+    <div id="view-home">
+      <section id="active-card" hidden>
+        <div class="actions" style="justify-content:space-between">
+          <div>
+            <h2 id="active-title">目前專案</h2>
+            <p class="hint" id="active-path"></p>
+          </div>
+          <button type="button" class="secondary" id="close-project">關閉目前專案</button>
+        </div>
+      </section>
+
+      <div class="grid">
+        <section>
+          <h2 id="create-heading">建立專案</h2>
+          <p id="create-desc">建立新的本機專案並初始化預設規格，原展示成品 payment-demo 可獨立使用。</p>
+          <form id="create-form">
+            <label for="project-name" id="label-name">專案名稱</label>
+            <input id="project-name" name="name" required pattern="[a-z][a-z0-9_-]*" autocomplete="off" placeholder="my-app">
+            <label for="project-parent" id="label-parent">存放資料夾（選填）</label>
+            <input id="project-parent" name="parent" autocomplete="off">
+            <div class="hint" id="default-dir-hint"></div>
+            <button type="submit" class="primary" id="create-submit">建立專案</button>
+          </form>
+        </section>
+
+        <section>
+          <h2 id="open-heading">開啟專案</h2>
+          <p id="open-desc">輸入包含 project.json 的本機專案目錄路徑。</p>
+          <form id="open-form">
+            <label for="open-path" id="label-open-path">專案目錄路徑</label>
+            <input id="open-path" name="path" required autocomplete="off" placeholder="/path/to/project">
+            <button type="submit" class="primary" id="open-submit">開啟專案</button>
+          </form>
+        </section>
+      </div>
+
+      <div id="home-status" class="status" role="status" aria-live="polite"></div>
+
+      <section>
+        <h2 id="recent-heading">最近專案</h2>
+        <div id="recent-empty" class="empty">尚未建立或開啟任何專案。從上方建立第一個專案開始。</div>
+        <ul id="recent-list" class="recent" hidden></ul>
+      </section>
+    </div>
+
+    <div id="view-settings" hidden>
+      <section class="settings">
+        <h2 id="settings-heading">系統設定</h2>
+        <label><span id="label-theme">主題</span>
+          <select id="theme-select">
+            <option value="system" id="opt-system">跟隨系統</option>
+            <option value="light" id="opt-light">淺色</option>
+            <option value="dark" id="opt-dark">深色</option>
+          </select>
+        </label>
+        <label><span id="label-language">語言</span>
+          <select id="lang-select">
+            <option value="zh-TW" lang="zh-TW">繁體中文</option>
+            <option value="en" lang="en">English</option>
+          </select>
+        </label>
+        <div id="settings-status" class="status" role="status" aria-live="polite"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+const I18N = {
+  'zh-TW': {
+    skip: '跳至主要內容',
+    navLabel: '主導覽',
+    home: '首頁',
+    homeTitle: '首頁儀表板',
+    settings: '系統設定',
+    templates: '範本庫',
+    studio: 'Studio',
+    aiChat: 'AI 對話',
+    database: '資料庫',
+    permissions: '權限',
+    release: '發布',
+    soon: '尚未開放',
+    noProject: '尚未開啟專案',
+    currentProject: '目前專案：',
+    closeProject: '關閉目前專案',
+    createHeading: '建立專案',
+    createDesc: '建立新的本機專案並初始化預設規格，原展示成品 payment-demo 可獨立使用。',
+    nameLabel: '專案名稱',
+    parentLabel: '存放資料夾（選填）',
+    defaultDir: '預設位置：',
+    createBtn: '建立專案',
+    openHeading: '開啟專案',
+    openDesc: '輸入包含 project.json 的本機專案目錄路徑。',
+    openPathLabel: '專案目錄路徑',
+    openBtn: '開啟專案',
+    recentHeading: '最近專案',
+    recentEmpty: '尚未建立或開啟任何專案。從上方建立第一個專案開始。',
+    openItem: '開啟',
+    themeLabel: '主題',
+    langLabel: '語言',
+    system: '跟隨系統',
+    light: '淺色',
+    dark: '深色',
+    created: '已建立並開啟專案：',
+    opened: '已開啟專案：',
+    closed: '已關閉目前專案。',
+    specVersion: '規格版本 ',
+    saveFailed: '無法保存偏好。',
+    loadFailed: '無法讀取平台狀態。',
+    actionFailed: '操作失敗：',
+    invalidName: '專案名稱須以小寫字母開頭，僅含小寫字母、數字、底線或連字號。',
+    exists: '目標資料夾已存在。',
+    unavailable: '找不到可用的專案目錄或 project.json。'
+  },
+  en: {
+    skip: 'Skip to main content',
+    navLabel: 'Main navigation',
+    home: 'Home',
+    homeTitle: 'Home Dashboard',
+    settings: 'Settings',
+    templates: 'Templates',
+    studio: 'Studio',
+    aiChat: 'AI Chat',
+    database: 'Database',
+    permissions: 'Permissions',
+    release: 'Release',
+    soon: 'Coming soon',
+    noProject: 'No project open',
+    currentProject: 'Current project: ',
+    closeProject: 'Close project',
+    createHeading: 'Create project',
+    createDesc: 'Create a new local project with default spec. Standalone payment-demo remains usable.',
+    nameLabel: 'Project name',
+    parentLabel: 'Parent folder (optional)',
+    defaultDir: 'Default location: ',
+    createBtn: 'Create project',
+    openHeading: 'Open project',
+    openDesc: 'Enter the path to a local directory containing project.json.',
+    openPathLabel: 'Project directory path',
+    openBtn: 'Open project',
+    recentHeading: 'Recent projects',
+    recentEmpty: 'No projects yet. Create your first project above.',
+    openItem: 'Open',
+    themeLabel: 'Theme',
+    langLabel: 'Language',
+    system: 'Follow system',
+    light: 'Light',
+    dark: 'Dark',
+    created: 'Created and opened project: ',
+    opened: 'Opened project: ',
+    closed: 'Closed current project.',
+    specVersion: 'Spec v',
+    saveFailed: 'Could not save preferences.',
+    loadFailed: 'Could not load platform state.',
+    actionFailed: 'Action failed: ',
+    invalidName: 'Project name must start with a lowercase letter and contain only a-z, 0-9, _, or -.',
+    exists: 'Target directory already exists.',
+    unavailable: 'Project directory or valid project.json not found.'
+  }
+};
+
+const state = {
+  lang: 'zh-TW',
+  theme: 'system',
+  view: 'home',
+  current_project: null,
+  recent_projects: [],
+  default_projects_dir: ''
+};
+const media = window.matchMedia('(prefers-color-scheme: dark)');
+const byId = id => document.getElementById(id);
+const tr = key => (I18N[state.lang] && I18N[state.lang][key]) || I18N['zh-TW'][key];
+
+function paintTheme() {
+  document.documentElement.dataset.theme = state.theme === 'system'
+    ? (media.matches ? 'dark' : 'light')
+    : state.theme;
+}
+media.addEventListener('change', paintTheme);
+
+function setStatus(id, text, isError = false) {
+  const el = byId(id);
+  el.textContent = text;
+  el.classList.toggle('error', isError);
+}
+
+function errorText(code) {
+  if (code === 'invalid project name') return tr('invalidName');
+  if (code === 'project directory already exists') return tr('exists');
+  if (code === 'project directory unavailable' || code === 'invalid or missing project.json') return tr('unavailable');
+  return code || tr('loadFailed');
+}
+
+function renderText() {
+  document.documentElement.lang = state.lang;
+  byId('skip-link').textContent = tr('skip');
+  byId('main-nav').setAttribute('aria-label', tr('navLabel'));
+  byId('nav-home').textContent = tr('home');
+  byId('nav-settings').textContent = tr('settings');
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    el.textContent = tr(el.dataset.i18n);
+  });
+  const titleText = state.view === 'settings' ? tr('settings') : tr('homeTitle');
+  byId('page-title').textContent = titleText;
+  document.title = titleText + ' · AI Business Engine';
+  byId('create-heading').textContent = tr('createHeading');
+  byId('create-desc').textContent = tr('createDesc');
+  byId('label-name').textContent = tr('nameLabel');
+  byId('label-parent').textContent = tr('parentLabel');
+  byId('default-dir-hint').textContent = state.default_projects_dir ? tr('defaultDir') + state.default_projects_dir : '';
+  byId('create-submit').textContent = tr('createBtn');
+  byId('open-heading').textContent = tr('openHeading');
+  byId('open-desc').textContent = tr('openDesc');
+  byId('label-open-path').textContent = tr('openPathLabel');
+  byId('open-submit').textContent = tr('openBtn');
+  byId('recent-heading').textContent = tr('recentHeading');
+  byId('recent-empty').textContent = tr('recentEmpty');
+  byId('close-project').textContent = tr('closeProject');
+  byId('settings-heading').textContent = tr('settings');
+  byId('label-theme').textContent = tr('themeLabel');
+  byId('label-language').textContent = tr('langLabel');
+  byId('opt-system').textContent = tr('system');
+  byId('opt-light').textContent = tr('light');
+  byId('opt-dark').textContent = tr('dark');
+  byId('theme-select').value = state.theme;
+  byId('lang-select').value = state.lang;
+}
+
+function renderProjects() {
+  const indicator = byId('current-indicator');
+  indicator.textContent = '';
+  if (state.current_project) {
+    indicator.append(tr('currentProject'));
+    const strong = document.createElement('strong');
+    strong.textContent = state.current_project.name;
+    indicator.append(strong);
+    byId('active-card').hidden = false;
+    byId('active-title').textContent = tr('currentProject') + state.current_project.name;
+    byId('active-path').textContent = state.current_project.path;
+  } else {
+    indicator.textContent = tr('noProject');
+    byId('active-card').hidden = true;
+  }
+
+  const list = byId('recent-list');
+  const empty = byId('recent-empty');
+  list.textContent = '';
+  if (!state.recent_projects.length) {
+    empty.hidden = false;
+    list.hidden = true;
+    return;
+  }
+  empty.hidden = true;
+  list.hidden = false;
+  for (const item of state.recent_projects) {
+    const li = document.createElement('li');
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const name = document.createElement('strong');
+    name.textContent = item.name;
+    const sub = document.createElement('small');
+    sub.textContent = item.path + ' · ' + tr('specVersion') + (item.spec_version || '0.1');
+    meta.append(name, sub);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'secondary';
+    btn.textContent = tr('openItem');
+    btn.addEventListener('click', () => openProject(item.path));
+    li.append(meta, btn);
+    list.append(li);
+  }
+}
+
+function switchView(view, moveFocus = false) {
+  state.view = view;
+  byId('view-home').hidden = view !== 'home';
+  byId('view-settings').hidden = view !== 'settings';
+  byId('nav-home').setAttribute('aria-current', view === 'home' ? 'page' : 'false');
+  byId('nav-settings').setAttribute('aria-current', view === 'settings' ? 'page' : 'false');
+  renderText();
+  if (moveFocus) byId('page-title').focus();
+}
+
+function applyPayload(data) {
+  const prefs = data.preferences || {};
+  state.theme = ['light', 'dark', 'system'].includes(prefs.theme) ? prefs.theme : 'system';
+  state.lang = prefs.language === 'en' ? 'en' : 'zh-TW';
+  state.current_project = data.current_project || null;
+  state.recent_projects = Array.isArray(data.recent_projects) ? data.recent_projects : [];
+  state.default_projects_dir = data.default_projects_dir || '';
+  paintTheme();
+  renderText();
+  renderProjects();
+}
+
+async function apiPost(url, payload) {
+  return fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Platform-Request': '1'},
+    body: JSON.stringify(payload)
+  });
+}
+
+async function savePref(field, value) {
+  try {
+    const res = await apiPost('/api/preferences', {field, value});
+    if (!res.ok) throw new Error();
+    setStatus('settings-status', '');
+  } catch {
+    setStatus('settings-status', tr('saveFailed'), true);
+  }
+}
+
+async function openProject(path) {
+  try {
+    const res = await apiPost('/api/projects/open', {path});
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('home-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    applyPayload(data);
+    setStatus('home-status', tr('opened') + state.current_project.name);
+  } catch {
+    setStatus('home-status', tr('loadFailed'), true);
+  }
+}
+
+byId('nav-home').addEventListener('click', () => switchView('home', true));
+byId('nav-settings').addEventListener('click', () => switchView('settings', true));
+byId('theme-select').addEventListener('change', e => {
+  state.theme = e.target.value;
+  paintTheme();
+  void savePref('theme', state.theme);
+});
+byId('lang-select').addEventListener('change', e => {
+  state.lang = e.target.value === 'en' ? 'en' : 'zh-TW';
+  renderText();
+  renderProjects();
+  void savePref('language', state.lang);
+});
+byId('create-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = byId('project-name').value.trim();
+  const parent = byId('project-parent').value.trim();
+  try {
+    const res = await apiPost('/api/projects/create', {name, parent});
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('home-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    byId('project-name').value = '';
+    applyPayload(data);
+    setStatus('home-status', tr('created') + state.current_project.name);
+  } catch {
+    setStatus('home-status', tr('loadFailed'), true);
+  }
+});
+byId('open-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  await openProject(byId('open-path').value.trim());
+});
+byId('close-project').addEventListener('click', async () => {
+  try {
+    const res = await apiPost('/api/projects/close', {});
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('home-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    applyPayload(data);
+    setStatus('home-status', tr('closed'));
+  } catch {
+    setStatus('home-status', tr('loadFailed'), true);
+  }
+});
+
+(async () => {
+  paintTheme();
+  renderText();
+  renderProjects();
+  try {
+    const res = await fetch('/api/state');
+    if (!res.ok) throw new Error();
+    applyPayload(await res.json());
+  } catch {
+    setStatus('home-status', tr('loadFailed'), true);
+  }
+})();
+</script>
+</body>
+</html>
