@@ -318,6 +318,132 @@ fn handle(
             let list = templates::catalog()?;
             json_reply(stream, "200 OK", &json!({ "templates": list }))?;
         }
+        ("GET", "/api/ai/config") => {
+            let providers = json!([
+                {
+                    "id": "unconfigured",
+                    "name_zh": "未設定（預設停用）",
+                    "name_en": "Unconfigured (disabled)",
+                    "credential_env": null,
+                    "credential_present": false,
+                    "paid": false,
+                    "models": []
+                },
+                {
+                    "id": "mock",
+                    "name_zh": "模擬供應商（離線測試）",
+                    "name_en": "Mock provider (offline)",
+                    "credential_env": null,
+                    "credential_present": true,
+                    "paid": false,
+                    "models": [
+                        {"id": "mock-local", "label": "mock-local", "efforts": ["low", "medium", "high"], "note": "離線模擬，不送出任何資料"}
+                    ]
+                },
+                {
+                    "id": "openai",
+                    "name_zh": "OpenAI（需環境變數憑證）",
+                    "name_en": "OpenAI (env credential required)",
+                    "credential_env": "OPENAI_API_KEY",
+                    "credential_present": std::env::var_os("OPENAI_API_KEY").is_some(),
+                    "paid": true,
+                    "models": [
+                        {"id": "gpt-4.1-mini", "label": "gpt-4.1-mini", "efforts": [], "note": "不支援思考強度參數"},
+                        {"id": "o4-mini", "label": "o4-mini", "efforts": ["low", "medium", "high"], "note": "需有效憑證，不自動切換"}
+                    ]
+                }
+            ]);
+            let saved: Value = get_state(db, "ai_preferences")?
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+                .unwrap_or_else(|| json!({"provider": "unconfigured", "model": "", "effort": ""}));
+            json_reply(
+                stream,
+                "200 OK",
+                &json!({"providers": providers, "selected": saved}),
+            )?;
+        }
+        ("POST", "/api/ai/preferences") => {
+            let value: Value = match serde_json::from_slice(&body) {
+                Ok(v) => v,
+                Err(_) => {
+                    json_reply(stream, "400 Bad Request", &json!({"error": "invalid json"}))?;
+                    return Ok(());
+                }
+            };
+            if value.get("api_key").is_some()
+                || value.get("secret").is_some()
+                || value.get("token").is_some()
+            {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "credentials cannot be stored in platform preferences"}),
+                )?;
+                return Ok(());
+            }
+            let provider = value["provider"].as_str().unwrap_or("");
+            let model = value["model"].as_str().unwrap_or("");
+            let effort = value["effort"].as_str().unwrap_or("");
+            let valid = matches!(
+                (provider, model, effort),
+                ("unconfigured", "", "")
+                    | ("mock", "mock-local", "low" | "medium" | "high")
+                    | ("openai", "gpt-4.1-mini", "")
+                    | ("openai", "o4-mini", "low" | "medium" | "high")
+            );
+            if !valid {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "unsupported provider/model/effort combination"}),
+                )?;
+                return Ok(());
+            }
+            let saved = json!({"provider": provider, "model": model, "effort": effort});
+            set_state(db, "ai_preferences", &serde_json::to_string(&saved)?)?;
+            json_reply(stream, "200 OK", &json!({"selected": saved}))?;
+        }
+        ("POST", "/api/ai/probe") => {
+            let value: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            let saved: Value = get_state(db, "ai_preferences")?
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+                .unwrap_or_else(|| json!({"provider": "unconfigured"}));
+            let provider = saved["provider"].as_str().unwrap_or("unconfigured");
+            if provider == "unconfigured" {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"status": "unconfigured", "fallback_used": false, "data_sent": false}),
+                )?;
+                return Ok(());
+            }
+            if provider != "mock" {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"status": "credential_required", "fallback_used": false, "data_sent": false}),
+                )?;
+                return Ok(());
+            }
+            let scenario = value["scenario"].as_str().unwrap_or("ok");
+            let (status, code) = match scenario {
+                "ok" => ("200 OK", "ok"),
+                "unauthorized" => ("401 Unauthorized", "unauthorized"),
+                "rate_limited" => ("429 Too Many Requests", "rate_limited"),
+                "timeout" => ("504 Gateway Timeout", "timeout"),
+                _ => ("400 Bad Request", "unknown_scenario"),
+            };
+            json_reply(
+                stream,
+                status,
+                &json!({
+                    "status": code,
+                    "provider": "mock",
+                    "fallback_used": false,
+                    "data_sent": false
+                }),
+            )?;
+        }
         ("GET", "/api/projects/database") => {
             let Some(dir) = current_project_dir(db)? else {
                 json_reply(

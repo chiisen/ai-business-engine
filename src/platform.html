@@ -257,6 +257,25 @@ ul.recent li:first-child{border-top:0}
         </label>
         <div id="settings-status" class="status" role="status" aria-live="polite"></div>
       </section>
+      <section class="settings">
+        <h2 id="ai-settings-heading">AI 供應商與模型</h2>
+        <p id="ai-settings-desc">僅保存非敏感偏好（供應商、模型、思考強度）；密鑰由外部環境變數管理，不會寫入規格、匯出或日誌，也不會自動改用付費模型。</p>
+        <label><span id="label-ai-provider">供應商</span>
+          <select id="ai-provider-select"></select>
+        </label>
+        <label><span id="label-ai-model">模型</span>
+          <select id="ai-model-select"></select>
+        </label>
+        <label><span id="label-ai-effort">思考強度</span>
+          <select id="ai-effort-select"></select>
+        </label>
+        <div id="ai-note" class="hint"></div>
+        <div class="actions" style="margin-top:12px">
+          <button type="button" class="primary" id="ai-save-btn" style="margin-top:0">儲存 AI 偏好</button>
+          <button type="button" class="secondary" id="ai-probe-btn">模擬連線檢查</button>
+        </div>
+        <div id="ai-status" class="status" role="status" aria-live="polite"></div>
+      </section>
     </div>
   </main>
 </div>
@@ -362,6 +381,17 @@ const I18N = {
     missing: '找不到專案目錄',
     conflict: '規格已被其他工具更新，請重新開啟專案。',
     saveFailed: '無法保存偏好。',
+    aiHeading: 'AI 供應商與模型',
+    aiDesc: '僅保存非敏感偏好（供應商、模型、思考強度）；密鑰由外部環境變數管理，不會寫入規格、匯出或日誌，也不會自動改用付費模型。',
+    aiProvider: '供應商',
+    aiModel: '模型',
+    aiEffort: '思考強度',
+    aiEffortDisabled: '此模型不支援思考強度設定',
+    aiSaveBtn: '儲存 AI 偏好',
+    aiProbeBtn: '模擬連線檢查',
+    aiSaved: '已儲存 AI 非敏感偏好。',
+    aiCredMissing: '未設定憑證環境變數，不會傳送任何專案資料。',
+    aiPaidWarn: '注意：此供應商可能產生費用，平台不會自動切換。',
     loadFailed: '無法讀取平台狀態。',
     actionFailed: '操作失敗：',
     invalidName: '專案名稱須以小寫字母開頭，僅含小寫字母、數字、底線或連字號。',
@@ -467,6 +497,17 @@ const I18N = {
     missing: 'Directory missing',
     conflict: 'Specification changed externally. Reopen the project.',
     saveFailed: 'Could not save preferences.',
+    aiHeading: 'AI provider & model',
+    aiDesc: 'Stores only non-sensitive preferences. Credentials stay in external env vars; never saved in specs, exports, or logs, and never auto-fallback to paid models.',
+    aiProvider: 'Provider',
+    aiModel: 'Model',
+    aiEffort: 'Thinking effort',
+    aiEffortDisabled: 'Thinking effort not supported by this model',
+    aiSaveBtn: 'Save AI preferences',
+    aiProbeBtn: 'Test simulated connection',
+    aiSaved: 'Saved non-sensitive AI preferences.',
+    aiCredMissing: 'Credential env var not set; no project data is sent.',
+    aiPaidWarn: 'Notice: this provider may be paid; platform never auto-switches.',
     loadFailed: 'Could not load platform state.',
     actionFailed: 'Action failed: ',
     invalidName: 'Project name must start with a lowercase letter and contain only a-z, 0-9, _, or -.',
@@ -489,7 +530,9 @@ const state = {
   selected_template: null,
   studio_blocks: [],
   studio_drag: -1,
-  perm_roles: {}
+  perm_roles: {},
+  ai_providers: [],
+  ai_selected: {provider: 'unconfigured', model: '', effort: ''}
 };
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const byId = id => document.getElementById(id);
@@ -593,6 +636,13 @@ function renderText() {
   byId('opt-system').textContent = tr('system');
   byId('opt-light').textContent = tr('light');
   byId('opt-dark').textContent = tr('dark');
+  byId('ai-settings-heading').textContent = tr('aiHeading');
+  byId('ai-settings-desc').textContent = tr('aiDesc');
+  byId('label-ai-provider').textContent = tr('aiProvider');
+  byId('label-ai-model').textContent = tr('aiModel');
+  byId('label-ai-effort').textContent = tr('aiEffort');
+  byId('ai-save-btn').textContent = tr('aiSaveBtn');
+  byId('ai-probe-btn').textContent = tr('aiProbeBtn');
   byId('theme-select').value = state.theme;
   byId('lang-select').value = state.lang;
 }
@@ -970,6 +1020,78 @@ async function loadDatabase() {
   }
 }
 
+function renderAiSettings() {
+  const pSel = byId('ai-provider-select');
+  const mSel = byId('ai-model-select');
+  const eSel = byId('ai-effort-select');
+  pSel.textContent = '';
+  for (const p of state.ai_providers) {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = state.lang === 'en' ? p.name_en : p.name_zh;
+    pSel.append(opt);
+  }
+  const provider = state.ai_providers.find(p => p.id === state.ai_selected.provider) || state.ai_providers[0];
+  if (!provider) return;
+  pSel.value = provider.id;
+
+  mSel.textContent = '';
+  const models = provider.models || [];
+  mSel.disabled = models.length === 0;
+  for (const m of models) {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = m.label;
+    mSel.append(opt);
+  }
+  const model = models.find(m => m.id === state.ai_selected.model) || models[0];
+  if (model) {
+    state.ai_selected.model = model.id;
+    mSel.value = model.id;
+  } else {
+    state.ai_selected.model = '';
+  }
+
+  eSel.textContent = '';
+  const efforts = model && Array.isArray(model.efforts) ? model.efforts : [];
+  eSel.disabled = efforts.length === 0;
+  if (efforts.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = tr('aiEffortDisabled');
+    eSel.append(opt);
+    state.ai_selected.effort = '';
+  } else {
+    for (const ef of efforts) {
+      const opt = document.createElement('option');
+      opt.value = ef;
+      opt.textContent = ef;
+      eSel.append(opt);
+    }
+    if (!efforts.includes(state.ai_selected.effort)) state.ai_selected.effort = efforts[0];
+    eSel.value = state.ai_selected.effort;
+  }
+
+  const notes = [];
+  if (model && model.note) notes.push(model.note);
+  if (provider.credential_env && !provider.credential_present) notes.push(tr('aiCredMissing'));
+  if (provider.paid) notes.push(tr('aiPaidWarn'));
+  byId('ai-note').textContent = notes.join(' · ');
+}
+
+async function loadAiConfig() {
+  try {
+    const res = await fetch('/api/ai/config');
+    if (!res.ok) return;
+    const data = await res.json();
+    state.ai_providers = data.providers || [];
+    state.ai_selected = data.selected || {provider: 'unconfigured', model: '', effort: ''};
+    renderAiSettings();
+  } catch {
+    setStatus('ai-status', tr('loadFailed'), true);
+  }
+}
+
 function switchView(view, moveFocus = false) {
   state.view = view;
   byId('view-home').hidden = view !== 'home';
@@ -989,6 +1111,7 @@ function switchView(view, moveFocus = false) {
   if (view === 'studio') renderStudio();
   if (view === 'database') void loadDatabase();
   if (view === 'permissions') renderPermissions();
+  if (view === 'settings') void loadAiConfig();
   if (moveFocus) byId('page-title').focus();
 }
 
@@ -1163,6 +1286,40 @@ byId('perm-save-btn').addEventListener('click', async () => {
   }
 });
 byId('nav-settings').addEventListener('click', () => switchView('settings', true));
+byId('ai-provider-select').addEventListener('change', e => {
+  state.ai_selected = {provider: e.target.value, model: '', effort: ''};
+  renderAiSettings();
+});
+byId('ai-model-select').addEventListener('change', e => {
+  state.ai_selected.model = e.target.value;
+  renderAiSettings();
+});
+byId('ai-effort-select').addEventListener('change', e => {
+  state.ai_selected.effort = e.target.value;
+});
+byId('ai-save-btn').addEventListener('click', async () => {
+  try {
+    const res = await apiPost('/api/ai/preferences', state.ai_selected);
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('ai-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    state.ai_selected = data.selected;
+    setStatus('ai-status', tr('aiSaved'));
+  } catch {
+    setStatus('ai-status', tr('saveFailed'), true);
+  }
+});
+byId('ai-probe-btn').addEventListener('click', async () => {
+  try {
+    const res = await apiPost('/api/ai/probe', {scenario: 'ok'});
+    const data = await res.json();
+    setStatus('ai-status', data.status + ' (fallback=' + data.fallback_used + ', data_sent=' + data.data_sent + ')', !res.ok);
+  } catch {
+    setStatus('ai-status', tr('loadFailed'), true);
+  }
+});
 byId('tpl-search').addEventListener('input', renderTemplates);
 byId('tpl-cancel-btn').addEventListener('click', () => {
   state.selected_template = null;

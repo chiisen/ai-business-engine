@@ -177,6 +177,41 @@ try {
   })).status, 400)
   await page.getByRole('button', {name: '首頁'}).click()
 
+  // AI settings: capability matrix, credential rejection, mock probe scenarios, persistence
+  await page.getByRole('button', {name: '系統設定'}).click()
+  await page.getByRole('heading', {level: 2, name: 'AI 供應商與模型'}).waitFor()
+  await page.getByLabel('供應商').selectOption('openai')
+  assert.equal(await page.getByLabel('思考強度').isDisabled(), true)
+  await page.locator('#ai-note').filter({hasText: '不支援思考強度'}).waitFor()
+  assert.equal((await fetch(endpoint + '/api/ai/preferences', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Origin': endpoint, 'X-Platform-Request': '1'},
+    body: JSON.stringify({provider: 'openai', model: 'gpt-4.1-mini', effort: '', api_key: 'sk-secret'})
+  })).status, 400)
+  assert.equal((await fetch(endpoint + '/api/ai/preferences', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Origin': endpoint, 'X-Platform-Request': '1'},
+    body: JSON.stringify({provider: 'openai', model: 'gpt-4.1-mini', effort: 'high'})
+  })).status, 400)
+  await page.getByLabel('供應商').selectOption('mock')
+  await page.getByLabel('思考強度').selectOption('high')
+  await page.getByRole('button', {name: '儲存 AI 偏好'}).click()
+  await page.getByText('已儲存 AI 非敏感偏好。').waitFor()
+  await page.getByRole('button', {name: '模擬連線檢查'}).click()
+  await page.getByText('ok (fallback=false, data_sent=false)').waitFor()
+  for (const [scenario, expected] of [['unauthorized', 401], ['rate_limited', 429], ['timeout', 504]]) {
+    const r = await fetch(endpoint + '/api/ai/probe', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'Origin': endpoint, 'X-Platform-Request': '1'},
+      body: JSON.stringify({scenario})
+    })
+    assert.equal(r.status, expected)
+    const body = await r.json()
+    assert.equal(body.fallback_used, false)
+    assert.equal(body.data_sent, false)
+  }
+  await page.getByRole('button', {name: '首頁'}).click()
+
   // Close current project returns indicator to empty while keeping recent list
   await page.getByRole('button', {name: '關閉目前專案'}).click()
   await page.getByText('尚未開啟專案').waitFor()
