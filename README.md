@@ -2,7 +2,18 @@
 
 AI 優先的全端應用程式碼生成平台。開發者用自然語言描述業務，AI 透過 MCP 組合積木。平台驗證同一份規格，再產生可獨立部署的前端、後端、資料庫遷移與測試。
 
-**目前進度為設計草案。** 本儲存庫提供[產品與技術規格](SPEC.md)和[金流展示規格範例](examples/payment-demo.json)。尚無可執行程式、正式金流串接或可連線的 MCP 服務。
+**目前已實作 Rust 規格驗證。** 本儲存庫提供[產品與技術規格](SPEC.md)和[金流展示規格範例](examples/payment-demo.json)。尚無可執行程式、正式金流串接或可連線的 MCP 服務。
+
+## 驗證規格
+
+使用支援 Rust 2024 的穩定版工具鏈執行 `cargo test --locked`。目前支援 [JSON Schema 0.1](schema.json) 定義的 SQLite 模擬金流格式，限定台北時區與新台幣整數金額。
+
+```rust
+let spec = business_engine::parse(include_str!("examples/payment-demo.json"))?;
+assert_eq!(spec["spec_version"], "0.1");
+```
+
+已載入的 JSON 可呼叫 `business_engine::validate(&spec)`。結構或引用錯誤會回傳第一個失敗位置的 JSON Pointer 與原因，例如 `/payments/0/entity: unknown entity`。驗證角色可引用的操作後，執行期 MCP 僅允許角色已獲授權的查詢。
 
 ## 第一個展示情境
 

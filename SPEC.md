@@ -24,7 +24,7 @@ flowchart TD
     Service --> DB[(SQLite)]
 ```
 
-開發者維護一份[應用規格](examples/payment-demo.json)。JSON Schema 檢查結構，Rust 檢查跨積木引用、資料型別、權限和業務約束。範例為資料契約提案，正式 Schema 與生成器待實作。
+開發者維護一份[應用規格](examples/payment-demo.json)。JSON Schema 檢查結構，Rust 檢查跨積木引用、資料型別、權限和業務約束。[0.1 版 Schema](schema.json) 與驗證入口已實作，生成器待實作。
 
 | 積木 | 描述內容 | 生成結果 |
 | --- | --- | --- |

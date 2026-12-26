@@ -1,0 +1,338 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "reference": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+    }
+  },
+  "type": "object",
+  "required": [
+    "spec_version",
+    "project",
+    "mode",
+    "database",
+    "timezone",
+    "currency",
+    "money_scale",
+    "entities",
+    "payments",
+    "roles",
+    "reports",
+    "pages",
+    "runtime_mcp",
+    "seed"
+  ],
+  "properties": {
+    "spec_version": {
+      "const": "0.1"
+    },
+    "project": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$"
+    },
+    "mode": {
+      "const": "demo"
+    },
+    "database": {
+      "type": "object",
+      "required": [
+        "driver"
+      ],
+      "properties": {
+        "driver": {
+          "const": "sqlite"
+        }
+      },
+      "additionalProperties": false
+    },
+    "timezone": {
+      "const": "Asia/Taipei"
+    },
+    "currency": {
+      "const": "TWD"
+    },
+    "money_scale": {
+      "const": 0
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "fields"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "fields": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/id"
+            },
+            "minProperties": 1,
+            "additionalProperties": {
+              "enum": [
+                "uuid",
+                "money",
+                "order_status",
+                "datetime",
+                "boolean",
+                "string",
+                "integer"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "payments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "provider",
+          "entity",
+          "amount_field",
+          "partial_refunds"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "provider": {
+            "const": "mock"
+          },
+          "entity": {
+            "$ref": "#/$defs/id"
+          },
+          "amount_field": {
+            "$ref": "#/$defs/id"
+          },
+          "partial_refunds": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "roles": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "scope",
+          "allow"
+        ],
+        "properties": {
+          "scope": {
+            "enum": [
+              "owned",
+              "tenant"
+            ]
+          },
+          "allow": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/reference"
+            },
+            "uniqueItems": true
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "reports": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "group_by",
+          "metrics",
+          "permission"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "source": {
+            "$ref": "#/$defs/reference"
+          },
+          "group_by": {
+            "const": "local_day"
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "captured",
+                "refunded",
+                "net"
+              ]
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          },
+          "permission": {
+            "$ref": "#/$defs/reference"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "blocks"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id",
+                    "default"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "date_range"
+                    },
+                    "id": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "default": {
+                      "const": "last_30_days"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "bind",
+                    "filter",
+                    "permission"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "stat_card",
+                        "line_chart"
+                      ]
+                    },
+                    "bind": {
+                      "$ref": "#/$defs/reference"
+                    },
+                    "filter": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "permission": {
+                      "$ref": "#/$defs/reference"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "source",
+                    "permission"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "data_table"
+                    },
+                    "source": {
+                      "$ref": "#/$defs/reference"
+                    },
+                    "permission": {
+                      "$ref": "#/$defs/reference"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "runtime_mcp": {
+      "type": "object",
+      "required": [
+        "allow"
+      ],
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reference"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "seed": {
+      "type": "object",
+      "required": [
+        "value",
+        "orders",
+        "days",
+        "as_of"
+      ],
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "orders": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

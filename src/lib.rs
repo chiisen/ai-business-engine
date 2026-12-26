@@ -1,0 +1,145 @@
+use serde_json::Value;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
+};
+
+pub const SCHEMA: &str = include_str!("../schema.json");
+static VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+    jsonschema::options()
+        .should_validate_formats(true)
+        .build(&serde_json::from_str(SCHEMA).unwrap())
+        .unwrap()
+});
+
+pub fn parse(input: &str) -> Result<Value, String> {
+    let spec = serde_json::from_str(input).map_err(|e| format!("$: {e}"))?;
+    validate(&spec)?;
+    Ok(spec)
+}
+
+// Below this boundary the schema guarantees all required keys and value types.
+fn items(v: &Value) -> &[Value] {
+    v.as_array().unwrap()
+}
+fn string(v: &Value) -> &str {
+    v.as_str().unwrap()
+}
+
+pub fn validate(s: &Value) -> Result<(), String> {
+    VALIDATOR
+        .validate(s)
+        .map_err(|e| format!("{}: {e}", e.instance_path()))?;
+    let mut ids = HashSet::new();
+    for kind in ["entities", "payments", "reports", "pages"] {
+        for (i, b) in items(&s[kind]).iter().enumerate() {
+            if !ids.insert(string(&b["id"])) {
+                return Err(format!("/{kind}/{i}/id: duplicate ID"));
+            }
+        }
+    }
+    let mut entities = HashMap::new();
+    let mut reads = HashSet::new();
+    for (i, e) in items(&s["entities"]).iter().enumerate() {
+        let id = string(&e["id"]);
+        for field in ["id", "tenant_id", "owner_id"] {
+            if e["fields"][field] != "uuid" {
+                return Err(format!("/entities/{i}/fields/{field}: expected uuid"));
+            }
+        }
+        entities.insert(id, &e["fields"]);
+        reads.insert(format!("{id}.list"));
+    }
+    let mut actions = HashSet::new();
+    let mut ledgers = HashSet::new();
+    for (i, p) in items(&s["payments"]).iter().enumerate() {
+        let id = string(&p["id"]);
+        let entity = string(&p["entity"]);
+        let fields = entities
+            .get(entity)
+            .ok_or_else(|| format!("/payments/{i}/entity: unknown entity"))?;
+        let field = string(&p["amount_field"]);
+        if fields.get(field).is_none() {
+            return Err(format!("/payments/{i}/amount_field: unknown field"));
+        }
+        if fields[field] != "money" {
+            let index = items(&s["entities"])
+                .iter()
+                .position(|e| e["id"] == entity)
+                .unwrap();
+            return Err(format!("/entities/{index}/fields/{field}: expected money"));
+        }
+        ledgers.insert(format!("{id}.ledger"));
+        actions.extend([format!("{id}.simulate"), format!("{id}.refund_mock")]);
+    }
+    let mut metrics = HashMap::new();
+    for (i, r) in items(&s["reports"]).iter().enumerate() {
+        if !ledgers.contains(string(&r["source"])) {
+            return Err(format!("/reports/{i}/source: unknown ledger"));
+        }
+        let id = string(&r["id"]);
+        let perm = format!("{id}.read");
+        if r["permission"] != perm {
+            return Err(format!("/reports/{i}/permission: expected {perm}"));
+        }
+        for m in items(&r["metrics"]) {
+            metrics.insert(format!("{id}.{}", string(m)), perm.clone());
+        }
+        reads.insert(perm);
+    }
+    let mut granted = HashSet::new();
+    for (role, r) in s["roles"].as_object().unwrap() {
+        for (i, a) in items(&r["allow"]).iter().enumerate() {
+            let a = string(a);
+            if !reads.contains(a) && !actions.contains(a) {
+                return Err(format!("/roles/{role}/allow/{i}: unknown operation"));
+            }
+            granted.insert(a);
+        }
+    }
+    for (i, a) in items(&s["runtime_mcp"]["allow"]).iter().enumerate() {
+        if !reads.contains(string(a)) || !granted.contains(string(a)) {
+            return Err(format!(
+                "/runtime_mcp/allow/{i}: expected a granted read operation"
+            ));
+        }
+    }
+    for (i, p) in items(&s["pages"]).iter().enumerate() {
+        let blocks = items(&p["blocks"]);
+        let mut filters = HashSet::new();
+        for (j, b) in blocks.iter().enumerate() {
+            if let Some(id) = b["id"].as_str()
+                && (!filters.insert(id) || ids.contains(id))
+            {
+                return Err(format!("/pages/{i}/blocks/{j}/id: duplicate ID"));
+            }
+        }
+        for (j, b) in blocks.iter().enumerate() {
+            let at = format!("/pages/{i}/blocks/{j}");
+            let expected = match string(&b["type"]) {
+                "date_range" => continue,
+                "data_table" => {
+                    let source = string(&b["source"]);
+                    if !source.ends_with(".list") || !reads.contains(source) {
+                        return Err(format!("{at}/source: unknown list"));
+                    }
+                    source
+                }
+                _ => {
+                    if !filters.contains(string(&b["filter"])) {
+                        return Err(format!("{at}/filter: unknown date range"));
+                    }
+                    metrics
+                        .get(string(&b["bind"]))
+                        .ok_or_else(|| format!("{at}/bind: unknown report metric"))?
+                }
+            };
+            if b["permission"] != expected || !granted.contains(expected) {
+                return Err(format!(
+                    "{at}/permission: requires a role granting {expected}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
