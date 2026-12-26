@@ -27,6 +27,14 @@ pub const TEMPLATES: &[Template] = &[
         summary_en: "Manage unique SKU products, stock movement ledger, balances, low-stock alerts, and oversell prevention.",
         raw: include_str!("../examples/inventory.json"),
     },
+    Template {
+        id: "crm-app",
+        name_zh: "客戶管理 CRM",
+        name_en: "CRM & Follow-ups",
+        summary_zh: "管理客戶資料、負責人範圍隔離、聯絡遮罩與跟進紀錄／到期提醒（無金流依賴）。",
+        summary_en: "Manage customers, owner scoping, contact masking, and follow-up due tracking (no payment dependency).",
+        raw: include_str!("../examples/crm.json"),
+    },
 ];
 
 pub fn find(id: &str) -> Result<(&'static Template, Value)> {
