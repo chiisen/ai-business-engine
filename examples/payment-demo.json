@@ -1,0 +1,61 @@
+{
+  "spec_version": "0.1",
+  "project": "payment-demo",
+  "mode": "demo",
+  "database": { "driver": "sqlite" },
+  "timezone": "Asia/Taipei",
+  "currency": "TWD",
+  "money_scale": 0,
+  "entities": [
+    {
+      "id": "orders",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "amount": "money",
+        "status": "order_status",
+        "created_at": "datetime"
+      }
+    }
+  ],
+  "payments": [
+    {
+      "id": "checkout",
+      "provider": "mock",
+      "entity": "orders",
+      "amount_field": "amount",
+      "partial_refunds": true
+    }
+  ],
+  "roles": {
+    "sales": { "scope": "owned", "allow": ["orders.list"] },
+    "manager": {
+      "scope": "tenant",
+      "allow": ["orders.list", "revenue.read", "checkout.simulate", "checkout.refund_mock"]
+    }
+  },
+  "reports": [
+    {
+      "id": "revenue",
+      "source": "checkout.ledger",
+      "group_by": "local_day",
+      "metrics": ["captured", "refunded", "net"],
+      "permission": "revenue.read"
+    }
+  ],
+  "pages": [
+    {
+      "id": "dashboard",
+      "title": "金流管理",
+      "blocks": [
+        { "type": "date_range", "id": "period", "default": "last_30_days" },
+        { "type": "stat_card", "bind": "revenue.net", "filter": "period", "permission": "revenue.read" },
+        { "type": "line_chart", "bind": "revenue.net", "filter": "period", "permission": "revenue.read" },
+        { "type": "data_table", "source": "orders.list", "permission": "orders.list" }
+      ]
+    }
+  ],
+  "runtime_mcp": { "allow": ["orders.list", "revenue.read"] },
+  "seed": { "value": 2026, "orders": 1000, "days": 90, "as_of": "2026-12-26" }
+}
