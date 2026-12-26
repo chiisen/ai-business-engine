@@ -28,7 +28,7 @@ export const Revenue = {
       return h('svg',{viewBox:'0 0 600 160',role:'img','aria-label':'每日淨收款趨勢'},[
         h('path',{d:'M0 80H600',stroke:'currentColor','stroke-dasharray':'4 6'}),
         h('polyline',{points:points.map(p=>p.join(',')).join(' '),fill:'none',stroke:'currentColor','stroke-width':3}),
-        ...points.map(([cx,cy],i)=>h('circle',{cx,cy,r:5,fill:'currentColor'},[h('title',days[i].day+' '+days[i].net)]))
+        ...points.map(([cx,cy],i)=>h('circle',{cx,cy,tabindex:0,'aria-label':days[i].day+' '+days[i].net,r:5,fill:'currentColor'},[h('title',days[i].day+' '+days[i].net)]))
       ])
     }
     return ()=>h('section',{class:'revenue'},[

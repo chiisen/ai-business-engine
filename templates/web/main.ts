@@ -12,6 +12,11 @@ const labels:Record<string,string> = {
 const button = (label:string, onClick:()=>void, disabled=false) => h('button',{type:'button',onClick,disabled},label)
 createApp({
   setup(){
+    const system=matchMedia('(prefers-color-scheme: dark)')
+    const theme=ref(localStorage.getItem('theme') || 'system')
+    const paint=()=>document.documentElement.dataset.theme=theme.value==='system'?(system.matches?'dark':'light'):theme.value
+    paint()
+    system.addEventListener('change',paint)
     const orders = ref<Order[]>([])
     const query = ref('')
     const page = ref(1)
@@ -64,7 +69,12 @@ createApp({
       }},[h('input',{name:'amount',type:'number',min:1,step:1,required:true,'aria-label':'訂單金額'}),h('button',id?'更新':'新增訂單')])
     }
     return ()=>[
-      h('header',[h('small','BUSINESS ENGINE　 /　 DEMO'),h('h1','訂單管理')]),
+      h('header',[h('div',[h('small','BUSINESS ENGINE'),h('h1','訂單管理')]),
+        h('label',['主題　',h('select',{value:theme.value,onChange:(e:Event)=>{
+          theme.value=(e.target as HTMLSelectElement).value
+          localStorage.setItem('theme',theme.value)
+          paint()
+        }},Object.entries({system:'跟隨系統',light:'淺色',dark:'深色'}).map(([value,name])=>h('option',{value},name)))])]),
       permissions.value.includes("revenue.read")?h(Revenue,{refresh:refresh.value}):null,
       h('section',[
         h('form',{role:'search',onSubmit:(e:Event)=>{e.preventDefault(); applied=query.value.trim();void load(1)}},[
