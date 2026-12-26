@@ -22,6 +22,7 @@
 - #47 新增「進銷存 ERP」範本（`examples/erp.json`）與草稿隔離、原子收出貨、沖銷追溯、重試防護與庫存不足整單回滾測試。
 - #48 新增「人事與員工名冊」範本（`examples/hr.json`）與唯一員工編號、離職歷程保留、角色欄位權限及跨部門隔離測試。
 - #49 新增「預約管理」範本（`examples/booking.json`）與台北跨日邊界、相鄰時段、改期失敗保留原時段、取消釋出與並行搶單互斥測試。
+- #50 區隔打包 `ai-business-engine` 平台與 `payment-demo` 展示成品（含 `LAUNCH.txt`、`THIRD-PARTY.txt`、`Cargo.lock` 與 SHA-256），新增重啟保留檢查與缺少 `cargo`/`npm` 工具鏈提示。
 
 - #1 新增 0.1 版 JSON Schema、Rust 規格驗證入口及模擬金流規格回歸測試。
 - #2 新增專案 CLI、Builder MCP 與規格整批試算及原子替換。

@@ -971,6 +971,15 @@ fn handle(
             let bin = dir
                 .join("dist")
                 .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+            let has_cargo = Command::new("cargo")
+                .arg("--version")
+                .output()
+                .is_ok_and(|o| o.status.success());
+            let npm_cmd = if cfg!(windows) { "npm.cmd" } else { "npm" };
+            let has_npm = Command::new(npm_cmd)
+                .arg("--version")
+                .output()
+                .is_ok_and(|o| o.status.success());
             json_reply(
                 stream,
                 "200 OK",
@@ -978,6 +987,10 @@ fn handle(
                     "project": name,
                     "spec_version": spec["spec_version"],
                     "revision": revision,
+                    "toolchains": {
+                        "cargo": has_cargo,
+                        "npm": has_npm
+                    },
                     "artifacts": {
                         "generated": dir.join("generated").is_dir(),
                         "export": dir.join("export").is_dir(),

@@ -1256,10 +1256,15 @@ async function loadRelease() {
       ' · export/: ' + (a.export ? 'ready' : '-') +
       ' · binary: ' + (a.binary ? a.binary_path : '-');
     const g = data.release_gate || {};
+    const tc = data.toolchains || {};
     byId('rel-gate-info').textContent =
       (g.targets || []).join(', ') + ' · ' + (g.workflow || '') +
       ' · env: ' + (g.protected_environment || '') +
-      ' · live_payments_blocked=' + g.live_payments_blocked;
+      ' · live_payments_blocked=' + g.live_payments_blocked +
+      ' · toolchains(cargo=' + Boolean(tc.cargo) + ', npm=' + Boolean(tc.npm) + ')';
+    if (tc.cargo === false || tc.npm === false) {
+      setStatus('rel-status', 'Missing build toolchain (install Rust cargo and Node.js npm to export/build binaries).', true);
+    }
   } catch {
     setStatus('rel-status', tr('loadFailed'), true);
   }

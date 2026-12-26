@@ -7,7 +7,7 @@ import tempfile
 
 os.environ['DEMO_HEADLESS']='1'
 suffix = '.exe' if os.name == 'nt' else ''
-engine = Path('target/debug/business-engine'+suffix).resolve()
+engine = Path(('target/release/business-engine' if os.environ.get('PLATFORM_PACKAGE_NAME') else 'target/debug/business-engine')+suffix).resolve()
 npm = 'npm.cmd' if os.name == 'nt' else 'npm'
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -186,4 +186,42 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert err.code==400
         finally:
             plat.terminate()
+    # Verify platform restart retains recent projects and preferences without AI keys
+    with subprocess.Popen([engine,'platform'],cwd=root,
+                          env=dict(os.environ,BUSINESS_ENGINE_HOME=str(platform_home)),
+                          stderr=subprocess.PIPE,text=True) as plat2:
+        try:
+            plat2_url=plat2.stderr.readline().strip()
+            assert plat2_url.startswith('http://127.0.0.1:'),plat2_url
+            import urllib.request
+            state=json.loads(urllib.request.urlopen(plat2_url+'/api/state').read())
+            assert state['current_project']['name']=='payment-demo'
+            assert len(state['recent_projects'])>=4
+            tpls=json.loads(urllib.request.urlopen(plat2_url+'/api/templates').read())['templates']
+            assert len(tpls)>=6
+        finally:
+            plat2.terminate()
+    platform_package=os.environ.get('PLATFORM_PACKAGE_NAME')
+    if platform_package:
+        from zipfile import ZipFile, ZIP_DEFLATED
+        from hashlib import sha256
+        plat_bin=Path('target/release/business-engine'+suffix)
+        archive=Path(platform_package+'.zip')
+        with ZipFile(archive,'w',compression=ZIP_DEFLATED) as z:
+            z.write(plat_bin,plat_bin.name)
+            z.write('README.md','README.md')
+            z.write('Cargo.lock','Cargo.lock')
+            meta=json.loads(subprocess.check_output(['cargo','metadata','--format-version','1','--locked']))
+            notices=[f"{p['name']} {p['version']} {p['license']}" for p in meta['packages'] if p['source']]
+            z.writestr('THIRD-PARTY.txt','\n'.join(sorted(notices)))
+            z.writestr('LAUNCH.txt',
+                'AI Business Engine Platform\n'
+                '===========================\n'
+                'Start without AI API keys: run business-engine (or business-engine.exe on Windows).\n'
+                'Standalone demo (payment-demo) is packaged separately.\n'
+                'Exporting/building generated apps requires Rust (cargo) and Node.js (npm).\n'
+                'macOS: if blocked by Gatekeeper, verify sha256 then allow in Privacy & Security.\n'
+                'Linux: chmod +x business-engine && ./business-engine\n'
+                'Windows: run business-engine.exe from terminal or Explorer.\n')
+        Path(platform_package+'.sha256').write_text(sha256(archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
     print('Platform dashboard passed',flush=True)
