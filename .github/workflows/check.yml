@@ -47,13 +47,15 @@ jobs:
       PGDATABASE: postgres
       PGHOST: 127.0.0.1
       PGUSER: postgres
-      PGPORT: ${{ job.services.postgres.ports['5432'] }}
       PGPASSWORD: disposable-ci
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - run: |
+      - name: Verify tenant isolation and database migration
+        env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
           python3 -m venv .venv
           .venv/bin/pip install 'psycopg[binary]==3.3.11'
           .venv/bin/python tests/parity.py
