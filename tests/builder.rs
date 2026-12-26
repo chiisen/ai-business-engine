@@ -1,0 +1,114 @@
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Stdio},
+};
+const BIN: &str = env!("CARGO_BIN_EXE_business-engine");
+fn session(root: &Path, calls: Vec<(&str, Value)>) -> Vec<Value> {
+    let mut child = Command::new(BIN)
+        .current_dir(root)
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(move||{
+ for msg in [json!({"id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}),json!({"method":"notifications/initialized"}),json!({"id":2,"method":"tools/list"})].into_iter().chain(calls.into_iter().enumerate().map(|(i,(name,args))|json!({"id":3+i,"method":"tools/call","params":{"name":name,"arguments":args}}))){
+ let mut msg=msg;msg["jsonrpc"]=json!("2.0");writeln!(stdin,"{msg}").unwrap();
+ }
+ });
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        let replies: Vec<Value> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str(s).unwrap())
+            .collect();
+        assert_eq!(replies[0]["result"]["protocolVersion"], "2025-11-25");
+        assert!(replies[1]["result"]["tools"].as_array().unwrap().len() >= 6);
+        replies[2..].iter().map(|r| r["result"].clone()).collect()
+    })
+}
+#[test]
+fn editing() {
+    let d = tempfile::tempdir().unwrap();
+    let run = |name: &str| {
+        Command::new(BIN)
+            .current_dir(d.path())
+            .args(["new", name])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    assert!(!run("../escape"));
+    assert!(run("test"));
+    assert!(!run("test"));
+    let root = d.path().join("test");
+    let file = root.join("project.json");
+    let before = fs::read(&file).unwrap();
+    let change = json!({"path":"/seed/orders","value":5});
+    let results = session(
+        &root,
+        vec![
+            ("init_project", json!({})),
+            ("get_summary", json!({"path":"../"})),
+            ("get_schema", json!({})),
+            ("list_blocks", json!({})),
+            ("validate", json!({})),
+            ("apply_changes", json!({"changes":[change]})),
+            (
+                "apply_changes",
+                json!({"dry_run":false,"changes":[change,{"path":"/payments/0/entity","value":"unknown"}]}),
+            ),
+        ],
+    );
+    assert_eq!(
+        results
+            .iter()
+            .map(|r| r["isError"].as_bool().unwrap())
+            .collect::<Vec<_>>(),
+        [true, true, false, false, false, false, true]
+    );
+    assert_eq!(fs::read(&file).unwrap(), before);
+    let saved = session(
+        &root,
+        vec![("apply_changes", json!({"dry_run":false,"changes":[change]}))],
+    );
+    assert_eq!(saved[0]["isError"], false);
+    assert_eq!(
+        business_engine::parse(&fs::read_to_string(file).unwrap()).unwrap()["seed"]["orders"],
+        5
+    );
+}
+#[test]
+fn init_once() {
+    let d = tempfile::tempdir().unwrap();
+    let result = session(
+        d.path(),
+        vec![("init_project", json!({})), ("init_project", json!({}))],
+    );
+    assert_eq!(result[0]["isError"], false);
+    assert_eq!(result[1]["isError"], true);
+}
+#[cfg(unix)]
+#[test]
+fn no_symlink() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("project");
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        d.path().join("outside"),
+        include_str!("../examples/payment-demo.json"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("../outside", root.join("project.json")).unwrap();
+    assert_eq!(
+        session(&root, vec![("get_summary", json!({}))])[0]["isError"],
+        true
+    );
+}

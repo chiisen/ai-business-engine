@@ -2,7 +2,7 @@
 
 AI 優先的全端應用程式碼生成平台。開發者用自然語言描述業務，AI 透過 MCP 組合積木。平台驗證同一份規格，再產生可獨立部署的前端、後端、資料庫遷移與測試。
 
-**目前已實作 Rust 規格驗證。** 本儲存庫提供[產品與技術規格](SPEC.md)和[金流展示規格範例](examples/payment-demo.json)。尚無可執行程式、正式金流串接或可連線的 MCP 服務。
+**目前已實作 Rust 規格驗證。** 本儲存庫提供[產品與技術規格](SPEC.md)和[金流展示規格範例](examples/payment-demo.json)。已提供 Builder MCP，尚未串接正式金流。
 
 ## 驗證規格
 
@@ -35,3 +35,13 @@ assert_eq!(spec["spec_version"], "0.1");
 | 安全與驗收 | 預設拒絕、租戶隔離、冪等交易、可重現測試與報表核對 |
 
 設計靈感來自 [AI RPG Engine](https://github.com/chiisen/ai-rpg-engine) 的積木、整體驗證與自動試玩流程。兩個專案各自維護業務規則，企業應用不依賴遊戲引擎。
+
+## Builder MCP
+
+執行 `cargo install --path . --locked` 後使用 `business-engine new payment-demo`，在新目錄內以 `business-engine mcp` 啟動 stdio 服務。也可在空目錄啟動，再呼叫 `init_project`。檔案固定為工作目錄內的 `project.json`。
+
+使用 `get_summary` 讀取規格，`list_blocks` 與 `get_schema` 查詢支援的欄位。呼叫 `validate` 檢查目前規格，或傳入 `spec` 試驗候選版本。以下為 `apply_changes` 的輸入，預設只試算。確認後加上 `"dry_run": false`，所有 JSON Pointer 指向的既有值都替換且驗證通過後才一次寫入。
+
+```json
+{"changes":[{"path":"/seed/orders","value":500}]}
+```
