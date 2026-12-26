@@ -40,6 +40,22 @@ with tempfile.TemporaryDirectory() as tmp:
         try:
             url=app.stderr.readline().strip()
             assert url.startswith('http://127.0.0.1:'),url
+            for role in ['sales','manager']:
+                with subprocess.Popen([out / 'target/debug/payment-demo','mcp'],cwd=root,
+                                      env=dict(os.environ,DEMO_ROLE=role),stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE,text=True) as builder:
+                    rpc('initialize', dict(protocolVersion='2025-11-25'))
+                    rpc('notifications/initialized', {}, True)
+                    names=[tool['name'] for tool in rpc('tools/list',{})['tools']]
+                    assert names==(['list_orders'] if role=='sales' else ['list_orders','get_revenue_report'])
+                    assert tool('list_orders')['orders']==[]
+                    for name in ['generate_code','sql','refund']:
+                        assert rpc('tools/call',dict(name=name,arguments={}))['isError']
+                    if role=='sales':
+                        assert rpc('tools/call',dict(name='get_revenue_report',arguments={}))['isError']
+                    else:
+                        assert tool('get_revenue_report',start='2026-01-31',end='2026-02-02')['net']==0
+                    builder.stdin.close()
             subprocess.run(['node','browser.mjs',url],cwd=web,check=True)
         finally:
             app.terminate()

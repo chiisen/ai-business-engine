@@ -66,4 +66,8 @@ cd ..
 cargo run --locked
 ```
 
-開啟終端機列出的本機網址。此版本使用記憶體 SQLite，展示規格的訂單列表僅供查詢。專案根目錄可用 `cargo build --locked` 後執行 `python3 tests/browser.py`，需要 Playwright Chromium 或以 CHROMIUM_PATH 指定瀏覽器。
+開啟終端機列出的本機網址。此版本使用本機 SQLite，展示規格的訂單列表僅供查詢。專案根目錄可用 `cargo build --locked` 後執行 `python3 tests/browser.py`，需要 Playwright Chromium 或以 CHROMIUM_PATH 指定瀏覽器。
+
+## Runtime MCP
+
+展示程式與 Runtime MCP 使用相同工作目錄的 `.payment-demo/demo.sqlite`。以環境變數 `DEMO_ROLE` 選擇模擬身分，執行 `payment-demo mcp`。sales 可用 list_orders，manager 另可用 get_revenue_report。此為本機展示身分，不提供正式身分驗證。報表支援 1980 年以後台北時間，起日包含，迄日不包含。

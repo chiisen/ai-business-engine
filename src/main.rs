@@ -1,11 +1,8 @@
 mod generate;
+mod stdio;
 use business_engine::{SCHEMA, parse, validate};
 use serde_json::{Value, json};
-use std::{
-    env, fs,
-    io::{self, BufRead, Write},
-    path::Path,
-};
+use std::{env, fs, io::Write, path::Path};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const FILE: &str = "project.json";
@@ -128,53 +125,6 @@ fn call(name: &str, args: &Value) -> Result<Value> {
     }
 }
 
-fn serve() -> Result<()> {
-    let mut initialized = false;
-    let mut ready = false;
-    for line in io::stdin().lock().lines() {
-        let request: Value = serde_json::from_str(&line?).unwrap_or(Value::Null);
-        let method = request["method"].as_str().unwrap_or("");
-        let mut reply = json!({"jsonrpc":"2.0","id":request["id"]});
-        if request["jsonrpc"] != "2.0" || method.is_empty() {
-            reply["error"] = json!({"code":-32600,"message":"Invalid request"});
-        } else if request.get("id").is_none() {
-            if initialized && method == "notifications/initialized" {
-                ready = true
-            }
-            continue;
-        } else {
-            let params = &request["params"];
-            reply["result"] = match method {
-                "initialize" => {
-                    initialized = true;
-                    json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"business-engine","version":env!("CARGO_PKG_VERSION")}})
-                }
-                "ping" => json!({}),
-                "tools/list" if ready => json!({"tools":tools()}),
-                "tools/call" if ready => {
-                    let outcome = call(
-                        params["name"].as_str().unwrap_or(""),
-                        params.get("arguments").unwrap_or(&json!({})),
-                    );
-                    let failed = outcome.is_err();
-                    let text = match outcome {
-                        Ok(v) => v.to_string(),
-                        Err(e) => e.to_string(),
-                    };
-                    json!({"content":[{"type":"text","text":text}],"isError":failed})
-                }
-                _ => {
-                    reply["error"] =
-                        json!({"code":-32601,"message":"Unknown or unavailable method"});
-                    println!("{reply}");
-                    continue;
-                }
-            };
-        }
-        println!("{reply}");
-    }
-    Ok(())
-}
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
@@ -182,7 +132,7 @@ fn main() -> Result<()> {
             init(Path::new(name))?;
             Ok(())
         }
-        [cmd] if cmd == "mcp" => serve(),
+        [cmd] if cmd == "mcp" => stdio::serve("business-engine", tools, call),
         _ => Err("usage: business-engine new NAME | mcp".into()),
     }
 }

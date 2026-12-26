@@ -1,0 +1,36 @@
+use payment_demo::{
+    api::{App, list_orders},
+    revenue::report,
+};
+use serde_json::{Value, json};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+pub fn serve(app: &App) -> Result<()> {
+    let tools = || {
+        let mut tools = vec![];
+        if app.runtime("orders.list").is_ok() {
+            tools.push(json!({"name":"list_orders","inputSchema":{"type":"object","properties":{"page":{"type":"integer","minimum":1},"q":{"type":"string"},"id":{"type":"string"}},"additionalProperties":false}}))
+        }
+        if app.runtime("revenue.read").is_ok() {
+            tools.push(json!({"name":"get_revenue_report","inputSchema":{"type":"object","properties":{"start":{"type":"string"},"end":{"type":"string"}},"required":["start","end"],"additionalProperties":false}}))
+        }
+        tools
+    };
+    super::stdio::serve("payment-demo", tools, |name, args| {
+        if !tools().iter().any(|t| t["name"] == name) {
+            return Err("forbidden".into());
+        }
+        let result = match name {
+            "list_orders" => list_orders(
+                app,
+                serde_json::from_value(args.clone()).map_err(|_| "invalid filter")?,
+            ),
+            "get_revenue_report" => report(
+                app,
+                serde_json::from_value(args.clone()).map_err(|_| "invalid period")?,
+            ),
+            _ => return Err("forbidden".into()),
+        };
+        Ok(result.map_err(|_| "query failed")?.0)
+    })
+}
