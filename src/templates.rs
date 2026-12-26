@@ -35,6 +35,14 @@ pub const TEMPLATES: &[Template] = &[
         summary_en: "Manage customers, owner scoping, contact masking, and follow-up due tracking (no payment dependency).",
         raw: include_str!("../examples/crm.json"),
     },
+    Template {
+        id: "erp-app",
+        name_zh: "進銷存 ERP",
+        name_en: "ERP Procurement & Sales",
+        summary_zh: "串接供應商、採購單、銷售單與庫存異動，支援草稿隔離、原子收出貨、沖銷追溯與回滾（不含總帳與真實金流）。",
+        summary_en: "Connect suppliers, purchase/sales orders, and stock ledger with draft isolation, atomic posting, reversal, and rollback.",
+        raw: include_str!("../examples/erp.json"),
+    },
 ];
 
 pub fn find(id: &str) -> Result<(&'static Template, Value)> {

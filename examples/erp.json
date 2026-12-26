@@ -1,0 +1,95 @@
+{
+  "spec_version": "0.1",
+  "project": "erp-app",
+  "mode": "demo",
+  "database": { "driver": "sqlite" },
+  "timezone": "Asia/Taipei",
+  "currency": "TWD",
+  "money_scale": 0,
+  "entities": [
+    {
+      "id": "suppliers",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "code": "string",
+        "name": "string"
+      },
+      "required": ["code", "name"],
+      "unique": ["code"]
+    },
+    {
+      "id": "products",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "sku": "string",
+        "name": "string",
+        "stock": "integer"
+      },
+      "required": ["sku", "name", "stock"],
+      "unique": ["sku"]
+    },
+    {
+      "id": "purchase_orders",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "supplier_id": "uuid",
+        "product_id": "uuid",
+        "quantity": "integer",
+        "status": "string",
+        "request_key": "string"
+      },
+      "required": ["supplier_id", "product_id", "quantity", "status", "request_key"],
+      "unique": ["request_key"],
+      "references": {
+        "supplier_id": "suppliers.id",
+        "product_id": "products.id"
+      }
+    },
+    {
+      "id": "sales_orders",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "product_id": "uuid",
+        "quantity": "integer",
+        "status": "string",
+        "request_key": "string"
+      },
+      "required": ["product_id", "quantity", "status", "request_key"],
+      "unique": ["request_key"],
+      "references": { "product_id": "products.id" }
+    }
+  ],
+  "payments": [],
+  "roles": {
+    "operator": {
+      "scope": "tenant",
+      "allow": [
+        "suppliers.list", "suppliers.create",
+        "products.list", "products.create",
+        "purchase_orders.list", "purchase_orders.create", "purchase_orders.update",
+        "sales_orders.list", "sales_orders.create", "sales_orders.update"
+      ]
+    }
+  },
+  "reports": [],
+  "pages": [
+    {
+      "id": "erp",
+      "title": "進銷存管理",
+      "blocks": [
+        { "type": "data_table", "source": "products.list", "permission": "products.list" },
+        { "type": "data_table", "source": "purchase_orders.list", "permission": "purchase_orders.list" },
+        { "type": "data_table", "source": "sales_orders.list", "permission": "sales_orders.list" }
+      ]
+    }
+  ],
+  "runtime_mcp": { "allow": ["products.list", "purchase_orders.list", "sales_orders.list"] }
+}
