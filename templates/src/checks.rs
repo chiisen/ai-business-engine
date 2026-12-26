@@ -378,3 +378,100 @@ fn approval() {
         1
     );
 }
+
+#[test]
+fn advanced_scope_and_export() {
+    use super::{
+        analytics::{call, tools},
+        export,
+        payment::{refund, simulate},
+        revenue::Period,
+    };
+    use serde_json::json;
+    let mut a = checkout();
+    let enabled = tools(&a);
+    if ![
+        "get_dashboard",
+        "get_reconciliation_report",
+        "get_payment_statistics",
+        "list_failed_payments",
+    ]
+    .iter()
+    .all(|n| enabled.iter().any(|t| t["name"] == *n))
+        || a.authorize("checkout.simulate").is_err()
+        || a.authorize("checkout.refund_mock").is_err()
+        || SPEC["payments"][0]["partial_refunds"] != true
+    {
+        return;
+    }
+    let period = json!({"start":"2026-01-31","end":"2026-02-02"});
+    let _ = simulate(&a, event("failed", "failed")).unwrap();
+    let _ = simulate(&a, event("pending", "unknown")).unwrap();
+    let failed = call(&a, "list_failed_payments", &json!({})).unwrap();
+    let stats = call(&a, "get_payment_statistics", &json!({})).unwrap();
+    for state in ["failed", "unknown"] {
+        assert!(
+            failed["attempts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["state"] == state)
+        );
+        assert!(
+            stats["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["state"] == state && r["count"] == 1)
+        );
+    }
+    let mut confirmation = event("pending", "success");
+    confirmation.event = "confirmed".into();
+    let _ = simulate(&a, confirmation).unwrap();
+    let _ = refund(&a, refund_event("part", 300, "success")).unwrap();
+    assert_eq!(call(&a, "get_dashboard", &period).unwrap()["net"], 900);
+    let mismatches = |app: &App| {
+        call(app, "get_reconciliation_report", &period).unwrap()["mismatches"]
+            .as_i64()
+            .unwrap()
+    };
+    assert_eq!(mismatches(&a), 0);
+    {
+        let db = a.db.lock().unwrap();
+        db.execute("UPDATE ledger SET amount=301 WHERE kind='refunded'", [])
+            .unwrap();
+    }
+    assert_eq!(mismatches(&a), 1);
+    let other_period = json!({"start":"2026-01-31","end":"2026-02-01"});
+    assert_eq!(
+        call(&a, "get_reconciliation_report", &other_period).unwrap()["mismatches"],
+        0
+    );
+    a.identity.as_mut().unwrap().tenant = "00000000-0000-0000-0000-000000000002".into();
+    assert_eq!(mismatches(&a), 0);
+    assert_eq!(call(&a, "get_dashboard", &period).unwrap()["net"], 0);
+    a.identity.as_mut().unwrap().tenant = ID.into();
+    a.db.lock()
+        .unwrap()
+        .execute("UPDATE ledger SET amount=300 WHERE kind='refunded'", [])
+        .unwrap();
+    a.identity.as_mut().unwrap().role = "exporter".into();
+    if tools(&a).iter().any(|t| t["name"] == "export_report") {
+        let response = call(
+            &a,
+            "export_report",
+            &json!({"period":period,"format":"csv"}),
+        )
+        .unwrap();
+        let expected = export::file(
+            &a,
+            "csv",
+            Period {
+                start: "2026-01-31".into(),
+                end: "2026-02-02".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(response["bytes"], json!(expected));
+    }
+}

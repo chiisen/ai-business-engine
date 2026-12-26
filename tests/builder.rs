@@ -158,6 +158,8 @@ fn crud_spec() {
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
     let mut spec = tool(root, "init_project", json!({}));
+    spec["roles"]["exporter"] = json!({"scope":"tenant","allow":["revenue.read","revenue.export"]});
+    spec["reports"][0]["export"] = json!(["csv", "xlsx"]);
     spec["roles"]["reviewer"] = json!({"scope":"tenant","allow":["checkout.review"]});
     spec["roles"]["manager"]["allow"]
         .as_array_mut()
