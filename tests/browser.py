@@ -6,7 +6,8 @@ import subprocess
 import tempfile
 
 os.environ['DEMO_HEADLESS']='1'
-engine = Path('target/debug/business-engine').resolve()
+suffix = '.exe' if os.name == 'nt' else ''
+engine = Path('target/debug/business-engine'+suffix).resolve()
 npm = 'npm.cmd' if os.name == 'nt' else 'npm'
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -40,14 +41,18 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([npm, 'ci', '--ignore-scripts', '--no-audit'], cwd=web, check=True)
     subprocess.run([npm, 'run', 'build'], cwd=web, check=True)
     assert 'data:font/woff2' in (web / 'dist/app.css').read_text()
-    subprocess.run(['cargo','build' ,'--locked','-q'],cwd=out,check=True)
-    with subprocess.Popen([out / 'target/debug/payment-demo'],cwd=root,stderr=subprocess.PIPE,text=True) as app:
+    package = os.environ.get('PACKAGE_NAME')
+    mode='release' if package else 'debug'
+    subprocess.run(['cargo','build','--locked','-q']+(['--release'] if package else []),cwd=out,check=True)
+    binary=out / ('target/'+mode+'/payment-demo'+suffix)
+    print('Native build passed',flush=True)
+    with subprocess.Popen([binary],cwd=root,stderr=subprocess.PIPE,text=True) as app:
         try:
             url=app.stderr.readline().strip()
             assert url.startswith('http://127.0.0.1:'),url
             subprocess.run(['node','browser.mjs',url],cwd=web,check=True)
             for role in ['sales','manager']:
-                with subprocess.Popen([out / 'target/debug/payment-demo','mcp'],cwd=root,
+                with subprocess.Popen([binary,'mcp'],cwd=root,
                                       env=dict(os.environ,DEMO_ROLE=role),stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE,text=True) as builder:
                     rpc('initialize', dict(protocolVersion='2025-11-25'))
@@ -66,7 +71,7 @@ with tempfile.TemporaryDirectory() as tmp:
             app.terminate()
     import sqlite3
     def maintenance(op, confirm='YES'):
-        return subprocess.run([out / 'target/debug/payment-demo','demo',op],cwd=root,
+        return subprocess.run([binary,'demo',op],cwd=root,
                               input=confirm+'\n',text=True,capture_output=True).returncode
     def totals():
         with sqlite3.connect(root/'.payment-demo/demo.sqlite') as db:
@@ -81,3 +86,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert totals()==(1000,0,None)
     assert maintenance('--restore')==0
     assert totals()==(1000,2,1500)
+    print('Native execution passed',flush=True)
+    if package:
+        from zipfile import ZipFile, ZIP_DEFLATED
+        from hashlib import sha256
+        archive=Path(package+'.zip')
+        with ZipFile(archive,'w',compression=ZIP_DEFLATED) as z:
+            z.write(binary,binary.name)
+            z.write(web/'FONT-LICENSE.txt','FONT-LICENSE.txt')
+            z.write(out/'Cargo.lock','Cargo.lock')
+            z.write(web/'package-lock.json','package-lock.json')
+            meta=json.loads(subprocess.check_output(['cargo','metadata','--format-version','1','--locked'],cwd=out))
+            notices=[f"{p['name']} {p['version']} {p['license']}" for p in meta['packages'] if p['source']]
+            z.writestr('THIRD-PARTY.txt','Vue 3.5.48 MIT\nNoto Sans TC OFL-1.1\n'+'\n'.join(sorted(notices)))
+        Path(package+'.sha256').write_text(sha256(archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')

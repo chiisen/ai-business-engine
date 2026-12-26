@@ -87,3 +87,9 @@ cargo run --locked
 - `payment-demo demo --backup` 建立一致的 backup.sqlite。既有備份須先移出。
 - `payment-demo demo --reset` 顯示目標後，輸入 YES 才用固定種子重建。
 - `payment-demo demo --restore` 確認後還原同版備份。還原前檢查展示識別、完整性與外鍵，還原後核對筆數和金額。
+
+## 原生成品驗收
+
+Native 工作流程可手動執行。Linux x64、Windows x64 和 macOS ARM64 分別在對應 runner 編譯並執行，通過後才封裝。版本標籤須三者成功，且 release 環境已設定必要審核者，經核准後才建立發行草稿。未設定時禁止發行。
+
+Windows ARM64 需先驗證原生 Rust、Node 和瀏覽器工具鏈。macOS x64 需可用的 Intel runner。Linux ARM64 需配合 ARM64 瀏覽器與原生套件。這三項尚未列入驗收，不以交叉編譯作為執行證據。
