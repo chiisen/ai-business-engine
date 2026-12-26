@@ -78,6 +78,13 @@ with tempfile.TemporaryDirectory() as tmp:
                     builder.stdin.close()
         finally:
             app.terminate()
+    with subprocess.Popen([binary],cwd=root,stderr=subprocess.PIPE,text=True) as restarted:
+        try:
+            restarted_url=restarted.stderr.readline().strip()
+            assert restarted_url.startswith('http://127.0.0.1:'),restarted_url
+            subprocess.run(['node','browser.mjs',restarted_url,'restart'],cwd=web,check=True)
+        finally:
+            restarted.terminate()
     import sqlite3
     def maintenance(op, confirm='YES'):
         return subprocess.run([binary,'demo',op],cwd=root,

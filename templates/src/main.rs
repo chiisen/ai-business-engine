@@ -1,3 +1,4 @@
+mod preferences;
 mod runtime;
 mod seed;
 #[cfg(feature = "server")]
@@ -185,7 +186,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if mcp {
         return runtime::serve(&app);
     }
+    let preferences = std::env::var_os("STUDIO_PREFERENCES")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| dir.join("preferences.sqlite"));
     let routes = router(app)
+        .merge(preferences::routes(&preferences)?)
         .route(
             "/",
             axum::routing::get(|| async {

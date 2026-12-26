@@ -1,6 +1,7 @@
 import {blocks} from './layout'
 import {h, ref, watch, type SetupContext, type PropType, Fragment} from 'vue'
 import {request} from './client'
+import {date, number, t, type Message} from './i18n'
 
 type Day = {day:string,net:number,captured:number,refunded:number}
 type Report = {days:Day[], net:number}
@@ -9,27 +10,30 @@ export const Revenue = {
   setup(props:{refresh?:number,permissions:string[]},{slots}:SetupContext){
     const start=ref('2026-11-27'), end=ref('2026-12-27')
     const data=ref<Report>()
-    const status=ref('')
+    const status=ref<Message>()
     let latest=0
     async function refresh(){
       const id=++latest
-      status.value='查詢營收中…'
+      status.value='reportLoading'
       try{
         const report=await request<Report>(`/revenue?start=${start.value}&end=${end.value}`)
         if(id!==latest)return
         data.value=report
-        status.value=report.days.length?'':'期間內無帳務事件'
-      }catch{if(id===latest)status.value='營收查詢失敗'}
+        status.value=report.days.length?undefined:'noEvents'
+      }catch{if(id===latest)status.value='reportError'}
     }
     const allowed=()=>props.permissions.includes('revenue.read')
     watch([allowed,()=>props.refresh],()=>{if(allowed())void refresh()},{immediate:true})
-    function chart(days:Day[]){
+    function chart(days:Day[],label:string){
       const max=Math.max(1,...days.map(d=>Math.abs(d.net)))
       const points=days.map((d,i)=>[12+i*576/Math.max(days.length-1,1),80-d.net/max*65])
-      return h('svg',{viewBox:'0 0 600 160',role:'img','aria-label':'每日淨收款趨勢'},[
+      return h('svg',{viewBox:'0 0 600 160',role:'img','aria-label':t('chart',{metric:label})},[
         h('path',{d:'M0 80H600',stroke:'currentColor','stroke-dasharray':'4 6'}),
         h('polyline',{points:points.map(p=>p.join(',')).join(' '),fill:'none',stroke:'currentColor','stroke-width':3}),
-        ...points.map(([cx,cy],i)=>h('circle',{cx,cy,tabindex:0,'aria-label':days[i].day+' '+days[i].net,r:5,fill:'currentColor'},[h('title',days[i].day+' '+days[i].net)]))
+        ...points.map(([cx,cy],i)=>{
+          const title = date(days[i].day,true)+' '+number(days[i].net)
+          return h('circle',{cx,cy,tabindex:0,'aria-label':title,r:5,fill:'currentColor'},[h('title',title)])
+        })
       ])
     }
     return ()=>h(Fragment,blocks.value.map((b,i)=>{
@@ -38,18 +42,18 @@ export const Revenue = {
       if(!allowed())return null
       if(b.type==='date_range')return h('section',{class:'revenue'},[
       h('form',{onSubmit:(e:Event)=>{e.preventDefault();void refresh()}},[
-        h('label',['起日',h('input',{type:'date',required:true,value:start.value,onInput:(e:Event)=>start.value=(e.target as HTMLInputElement).value})]),
-        h('label',['迄日（不含）',h('input',{type:'date',required:true,value:end.value,onInput:(e:Event)=>end.value=(e.target as HTMLInputElement).value})]),
-        h('button','查詢營收')
+        h('label',[t('start'),h('input',{type:'date',required:true,value:start.value,onInput:(e:Event)=>start.value=(e.target as HTMLInputElement).value})]),
+        h('label',[t('end'),h('input',{type:'date',required:true,value:end.value,onInput:(e:Event)=>end.value=(e.target as HTMLInputElement).value})]),
+        h('button',t('queryRevenue'))
       ]),
       ])
-      if(status.value||!data.value)return i===blocks.value.findIndex(x=>x.bind)?h('p',{role:'status'},status.value):null
+      if(status.value||!data.value)return i===blocks.value.findIndex(x=>x.bind)?h('p',{role:'status'},status.value ? t(status.value) : ''):null
       const key=b.bind?.split('.')[1] as 'captured'|'refunded'|'net'
       const days=data.value.days.map(day=>({...day,net:day[key]}))
-      const label={captured:'實收',refunded:'退款',net:'淨收款'}[key]
+      const label=t(key==='refunded'?'refund':key)
       return h('section',{class:'revenue'},b.type==='stat_card'?[
-        h('small',label+' · TWD'),h('h2',days.reduce((sum,d)=>sum+d.net,0).toLocaleString('zh-TW'))
-      ]:[chart(days),h('details',[h('summary','每日'+label),...days.map(d=>h('div',d.day+'　'+d.net))])])
+        h('small',label+' · TWD'),h('h2',number(days.reduce((sum,d)=>sum+d.net,0)))
+      ]:[chart(days,label),h('details',[h('summary',t('daily',{metric:label})),...days.map(d=>h('div',date(d.day,true)+'　'+number(d.net)))])])
     }))
   }
 }
