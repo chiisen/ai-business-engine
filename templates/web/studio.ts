@@ -35,6 +35,6 @@ export function editor(){
         h('button',{disabled:i+1===blocks.value.length,onClick:()=>move(i,i+1)},t('moveDown'))
       ])
     }),
-    h('button',{onClick:save},t('saveSpec')), h('output',status.value ? t(status.value) : '')
+    h('button',{onClick:save},t('saveSpec')), h('output',{role:'status'},status.value ? t(status.value) : '')
   ])
 }

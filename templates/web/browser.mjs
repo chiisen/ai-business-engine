@@ -40,7 +40,11 @@ async function check() {
  await page.getByText('查詢營收',{exact:true}).click()
  await page.getByRole('heading',{name:'900'}).waitFor()
  const actual=await page.evaluate(async()=> (await fetch('/revenue?start=2026-01-31&end=2026-02-02')).json())
- assert.equal(actual.days.reduce((sum,d)=>sum+d.net,0),900)
+ assert.deepEqual([
+   actual.days.reduce((sum,d)=>sum+d.captured,0),
+   actual.days.reduce((sum,d)=>sum+d.refunded,0),
+   actual.days.reduce((sum,d)=>sum+d.net,0)
+ ],[1200,300,900])
  const csv=await page.evaluate(async()=> (await fetch('/revenue/csv?start=2026-01-31&end=2026-02-02')).text())
  assert.ok(csv.includes('1200,0,1200')&&csv.includes('0,300,-300'))
  const sheet=await page.request.get(endpoint+'/revenue/xlsx?start=2026-01-31&end=2026-02-02')

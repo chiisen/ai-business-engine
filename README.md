@@ -108,6 +108,12 @@ Windows ARM64 需先驗證原生 Rust、Node 和瀏覽器工具鏈。macOS x64 �
 
 Studio 偏好預設存於使用者目錄下的 `.ai-business-engine/preferences.sqlite`，同一使用者的 Studio 專案共用。可用 `BUSINESS_ENGINE_STUDIO_PREFERENCES` 指定其他檔案。生成的本機應用將偏好存於各模式的資料目錄，並與交易資料分開。
 
+新增介面語言時，依序更新三處並執行 `npm run build` 驗證翻譯鍵齊全：
+
+1. 在 `templates/web/i18n.ts` 的 `messages` 加入語系字典（編譯期會以 `Record<Message, string>` 檢查缺鍵，執行期缺少譯文時仍回退 `zh-TW`），並在 `languages` 與 `setLanguage` 加入該語系代碼。
+2. 在 `templates/src/preferences.rs` 的 `Language` 列舉加入對應序列化值，讓本機偏好 API 接受新語言代碼。
+3. 重新生成或建置成品，確保語系資源隨 Vite 內嵌，並於 `templates/web/browser.mjs` 與 `templates/web/studio-check.mjs` 補上切換、回退與窄螢幕檢查。
+
 
 Builder 維護工具可用 `find_references` 搭配 `target`（如 orders.amount）查詢引用位置，或用 `diagnose` 傳入候選 `spec` 查看第一個錯誤與修正建議。每次寫入前保留一份 .undo.json。`undo` 會驗證版本並預覽還原後的差異，不改資料庫。無參數的 `build_release` 僅建置本機 release，不發布。
 

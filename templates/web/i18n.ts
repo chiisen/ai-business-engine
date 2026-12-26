@@ -53,6 +53,8 @@ const messages = {
 
 export type Message = keyof typeof messages['zh-TW']
 const fallback = 'zh-TW'
+const _checkEn: Record<Message, string> = messages.en
+void _checkEn
 export const languages = {'zh-TW':'繁體中文', en:'English'} as const
 export const language = ref<keyof typeof languages>(fallback)
 export function setLanguage(value: unknown) {
