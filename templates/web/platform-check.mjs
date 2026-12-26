@@ -61,6 +61,47 @@ try {
   await page.getByText('已開啟專案：payment-demo').waitFor()
   assert.equal(await page.getByRole('listitem').count(), 2)
 
+  // Dirty guard: cancel switching preserves draft; accept discards and switches
+  await page.getByLabel('首頁標題（project.json）').fill('未儲存標題')
+  await page.getByText('尚未儲存').waitFor()
+  let nextAction = 'dismiss'
+  page.on('dialog', async d => { if (nextAction === 'dismiss') await d.dismiss(); else await d.accept() })
+  await page.getByRole('listitem').filter({hasText: 'shop-app'}).getByRole('button', {name: '開啟'}).click()
+  assert.equal(await page.getByLabel('首頁標題（project.json）').inputValue(), '未儲存標題')
+  await page.getByText('目前專案：payment-demo').first().waitFor()
+  nextAction = 'accept'
+  await page.getByRole('listitem').filter({hasText: 'shop-app'}).getByRole('button', {name: '開啟'}).click()
+  await page.getByText('已開啟專案：shop-app').waitFor()
+
+  // Save writes only to shop-app
+  await page.getByLabel('首頁標題（project.json）').fill('商店後台')
+  await page.getByRole('button', {name: '儲存規格'}).click()
+  await page.getByText('已儲存規格。').waitFor()
+  await page.reload()
+  assert.equal(await page.getByLabel('首頁標題（project.json）').inputValue(), '商店後台')
+
+  // Reject duplicate name and path traversal
+  assert.equal((await fetch(endpoint + '/api/projects/create', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Origin': endpoint, 'X-Platform-Request': '1'},
+    body: JSON.stringify({name: 'shop-app'})
+  })).status, 409)
+  assert.equal((await fetch(endpoint + '/api/projects/open', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Origin': endpoint, 'X-Platform-Request': '1'},
+    body: JSON.stringify({path: existingDir + '/../escape'})
+  })).status, 400)
+  assert.equal((await fetch(endpoint + '/api/projects/create', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Origin': endpoint, 'X-Platform-Request': '1'},
+    body: JSON.stringify({name: '../escape'})
+  })).status, 400)
+  assert.equal((await fetch(endpoint + '/api/projects/save', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Origin': endpoint, 'X-Platform-Request': '1'},
+    body: JSON.stringify({revision: 'stale', spec: {}})
+  })).status, 409)
+
   // Close current project returns indicator to empty while keeping recent list
   await page.getByRole('button', {name: '關閉目前專案'}).click()
   await page.getByText('尚未開啟專案').waitFor()

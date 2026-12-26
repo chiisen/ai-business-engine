@@ -10,7 +10,7 @@ const FILE: &str = "project.json";
 
 fn save(root: &Path, v: &Value, new: bool) -> Result<()> {
     if !new {
-        let before = read()?;
+        let before = read_at(root)?;
         let mut history = tempfile::NamedTempFile::new_in(root)?;
         serde_json::to_writer(
             &mut history,

@@ -8,6 +8,7 @@
 - #32 補齊翻譯鍵編譯期檢查、Studio 狀態無障礙角色、實收/退款/淨額跨語系驗證與新增語言文件。
 - #33 新增獨立平台啟動入口（`business-engine` / `platform`）、首頁儀表板、建立／開啟／最近專案與導覽，保留 `payment-demo` 獨立執行。
 - #41 生成器支援無訂單與無金流的資料實體專案（含 `required`、`unique`、`references` 跨表引用與 tenant 隔離檢查），生成精簡 SQLite 遷移、Rust CRUD API 與 Vue 清單表單。
+- #34 強化「我的專案」建立、開啟、切換、未儲存提醒、路徑越界攔截與獨立規格儲存（revision 衝突保護）。
 
 - #1 新增 0.1 版 JSON Schema、Rust 規格驗證入口及模擬金流規格回歸測試。
 - #2 新增專案 CLI、Builder MCP 與規格整批試算及原子替換。

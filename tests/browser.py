@@ -138,6 +138,8 @@ with tempfile.TemporaryDirectory() as tmp:
             assert plat_url.startswith('http://127.0.0.1:'),plat_url
             subprocess.run(['node',str(Path('templates/web/platform-check.mjs').resolve()),plat_url,str(root)],
                            cwd=Path('templates/web'),check=True)
+            assert json.loads((root/'project.json').read_text())['pages'][0]['title']=='金流管理'
+            assert json.loads((platform_home/'projects/shop-app/project.json').read_text())['pages'][0]['title']=='商店後台'
         finally:
             plat.terminate()
     print('Platform dashboard passed',flush=True)

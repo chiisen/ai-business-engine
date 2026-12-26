@@ -5,11 +5,11 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::Command,
 };
 
-use super::{Result, init_spec, read_at};
+use super::{Result, generate, init_spec, read_at, save, validate};
 
 const MAX_BODY: usize = 65_536;
 const MAX_RECENT: usize = 10;
@@ -92,18 +92,42 @@ fn record_project(db: &Connection, name: &str, path: &Path, spec_version: &str) 
 
 fn state_json(db: &Connection, default_root: &Path) -> Result<Value> {
     let preferences = load_prefs(db)?;
-    let current_project: Value = get_state(db, "current_project")?
+    let mut current_project: Value = get_state(db, "current_project")?
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or(Value::Null);
-    let recent_projects: Vec<Value> = get_state(db, "recent_projects")?
+    let mut current_spec = Value::Null;
+    let mut current_revision = Value::Null;
+    if let Some(p) = current_project["path"].as_str() {
+        let dir = PathBuf::from(p);
+        if let Ok(spec) = read_at(&dir) {
+            current_revision = json!(generate::hash(&spec.to_string()));
+            current_spec = spec;
+            current_project["available"] = json!(true);
+        } else {
+            current_project["available"] = json!(false);
+        }
+    }
+    let mut recent_projects: Vec<Value> = get_state(db, "recent_projects")?
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default();
+    for item in &mut recent_projects {
+        let ok = item["path"]
+            .as_str()
+            .is_some_and(|p| Path::new(p).join("project.json").is_file());
+        item["available"] = json!(ok);
+    }
     Ok(json!({
         "preferences": preferences,
         "current_project": current_project,
+        "current_spec": current_spec,
+        "current_revision": current_revision,
         "recent_projects": recent_projects,
         "default_projects_dir": default_root.to_string_lossy(),
     }))
+}
+
+fn has_parent_traversal(path: &Path) -> bool {
+    path.components().any(|c| matches!(c, Component::ParentDir))
 }
 
 fn browse(url: &str) {
@@ -282,7 +306,9 @@ fn handle(
             let parent = match value["parent"].as_str().map(str::trim) {
                 Some(raw) if !raw.is_empty() => {
                     let p = PathBuf::from(raw);
-                    if !fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
+                    if has_parent_traversal(&p)
+                        || !fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir())
+                    {
                         json_reply(
                             stream,
                             "400 Bad Request",
@@ -330,7 +356,7 @@ fn handle(
                 return Ok(());
             }
             let dir = PathBuf::from(raw);
-            if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+            if has_parent_traversal(&dir) || !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
                 json_reply(
                     stream,
                     "400 Bad Request",
@@ -352,6 +378,63 @@ fn handle(
             let name = spec["project"].as_str().unwrap_or("project");
             let version = spec["spec_version"].as_str().unwrap_or("0.1");
             record_project(db, name, &dir, version)?;
+            let payload = state_json(db, default_root)?;
+            json_reply(stream, "200 OK", &payload)?;
+        }
+        ("POST", "/api/projects/save") => {
+            let value: Value = match serde_json::from_slice(&body) {
+                Ok(v) => v,
+                Err(_) => {
+                    json_reply(stream, "400 Bad Request", &json!({"error": "invalid json"}))?;
+                    return Ok(());
+                }
+            };
+            let current: Value = match get_state(db, "current_project")?
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+            {
+                Some(v) => v,
+                None => {
+                    json_reply(
+                        stream,
+                        "400 Bad Request",
+                        &json!({"error": "no current project"}),
+                    )?;
+                    return Ok(());
+                }
+            };
+            let dir = PathBuf::from(current["path"].as_str().unwrap_or(""));
+            if has_parent_traversal(&dir) || !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "project directory unavailable"}),
+                )?;
+                return Ok(());
+            }
+            let existing = read_at(&dir)?;
+            let expected = value["revision"].as_str().unwrap_or("");
+            if expected != generate::hash(&existing.to_string()) {
+                json_reply(
+                    stream,
+                    "409 Conflict",
+                    &json!({"error": "revision conflict"}),
+                )?;
+                return Ok(());
+            }
+            let next_spec = value["spec"].clone();
+            if next_spec["project"] != existing["project"] {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "project id cannot change"}),
+                )?;
+                return Ok(());
+            }
+            if let Err(err) = validate(&next_spec) {
+                json_reply(stream, "400 Bad Request", &json!({"error": err}))?;
+                return Ok(());
+            }
+            save(&dir, &next_spec, false)?;
             let payload = state_json(db, default_root)?;
             json_reply(stream, "200 OK", &payload)?;
         }

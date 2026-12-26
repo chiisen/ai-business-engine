@@ -39,6 +39,7 @@ button:disabled{background:var(--muted);color:var(--dim);cursor:default}
 .hint{font-size:.85rem;color:var(--subtle);margin-top:6px;overflow-wrap:anywhere}
 .status{min-height:1.4em;margin-top:10px;font-size:.95rem}
 .status.error{color:var(--danger)}
+.dirty{color:var(--danger);font-size:.85rem;font-weight:600}
 ul.recent{list-style:none;padding:0;margin:0}
 ul.recent li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 0;border-top:1px solid var(--border)}
 ul.recent li:first-child{border-top:0}
@@ -83,6 +84,14 @@ ul.recent li:first-child{border-top:0}
           </div>
           <button type="button" class="secondary" id="close-project">關閉目前專案</button>
         </div>
+        <form id="spec-form" style="margin-top:12px">
+          <label for="page-heading-input" id="label-spec-title">首頁標題（project.json）</label>
+          <input id="page-heading-input" autocomplete="off">
+          <div class="actions" style="margin-top:10px">
+            <button type="submit" class="primary" id="save-spec-btn" style="margin-top:0">儲存規格</button>
+            <span id="dirty-indicator" class="dirty" hidden>尚未儲存</span>
+          </div>
+        </form>
       </section>
 
       <div class="grid">
@@ -181,6 +190,13 @@ const I18N = {
     opened: '已開啟專案：',
     closed: '已關閉目前專案。',
     specVersion: '規格版本 ',
+    saved: '已儲存規格。',
+    specTitleLabel: '首頁標題（project.json）',
+    saveSpecBtn: '儲存規格',
+    unsaved: '尚未儲存',
+    confirmDiscard: '目前專案有尚未儲存的變更，確定放棄並繼續嗎？',
+    missing: '找不到專案目錄',
+    conflict: '規格已被其他工具更新，請重新開啟專案。',
     saveFailed: '無法保存偏好。',
     loadFailed: '無法讀取平台狀態。',
     actionFailed: '操作失敗：',
@@ -226,6 +242,13 @@ const I18N = {
     opened: 'Opened project: ',
     closed: 'Closed current project.',
     specVersion: 'Spec v',
+    saved: 'Specification saved.',
+    specTitleLabel: 'Page title (project.json)',
+    saveSpecBtn: 'Save spec',
+    unsaved: 'Unsaved changes',
+    confirmDiscard: 'Current project has unsaved changes. Discard and continue?',
+    missing: 'Directory missing',
+    conflict: 'Specification changed externally. Reopen the project.',
     saveFailed: 'Could not save preferences.',
     loadFailed: 'Could not load platform state.',
     actionFailed: 'Action failed: ',
@@ -240,6 +263,9 @@ const state = {
   theme: 'system',
   view: 'home',
   current_project: null,
+  current_spec: null,
+  current_revision: null,
+  dirty: false,
   recent_projects: [],
   default_projects_dir: ''
 };
@@ -263,8 +289,13 @@ function setStatus(id, text, isError = false) {
 function errorText(code) {
   if (code === 'invalid project name') return tr('invalidName');
   if (code === 'project directory already exists') return tr('exists');
-  if (code === 'project directory unavailable' || code === 'invalid or missing project.json') return tr('unavailable');
+  if (code === 'revision conflict') return tr('conflict');
+  if (code === 'project directory unavailable' || code === 'invalid or missing project.json' || code === 'parent directory unavailable') return tr('unavailable');
   return code || tr('loadFailed');
+}
+
+function canLeaveCurrent() {
+  return !state.dirty || window.confirm(tr('confirmDiscard'));
 }
 
 function renderText() {
@@ -292,6 +323,9 @@ function renderText() {
   byId('recent-heading').textContent = tr('recentHeading');
   byId('recent-empty').textContent = tr('recentEmpty');
   byId('close-project').textContent = tr('closeProject');
+  byId('label-spec-title').textContent = tr('specTitleLabel');
+  byId('save-spec-btn').textContent = tr('saveSpecBtn');
+  byId('dirty-indicator').textContent = tr('unsaved');
   byId('settings-heading').textContent = tr('settings');
   byId('label-theme').textContent = tr('themeLabel');
   byId('label-language').textContent = tr('langLabel');
@@ -313,9 +347,15 @@ function renderProjects() {
     byId('active-card').hidden = false;
     byId('active-title').textContent = tr('currentProject') + state.current_project.name;
     byId('active-path').textContent = state.current_project.path;
+    const specTitle = state.current_spec && state.current_spec.pages && state.current_spec.pages[0]
+      ? state.current_spec.pages[0].title || ''
+      : '';
+    byId('page-heading-input').value = specTitle;
+    byId('dirty-indicator').hidden = !state.dirty;
   } else {
     indicator.textContent = tr('noProject');
     byId('active-card').hidden = true;
+    byId('dirty-indicator').hidden = true;
   }
 
   const list = byId('recent-list');
@@ -335,7 +375,8 @@ function renderProjects() {
     const name = document.createElement('strong');
     name.textContent = item.name;
     const sub = document.createElement('small');
-    sub.textContent = item.path + ' · ' + tr('specVersion') + (item.spec_version || '0.1');
+    const suffix = item.available === false ? ' · ' + tr('missing') : '';
+    sub.textContent = item.path + ' · ' + tr('specVersion') + (item.spec_version || '0.1') + suffix;
     meta.append(name, sub);
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -362,6 +403,9 @@ function applyPayload(data) {
   state.theme = ['light', 'dark', 'system'].includes(prefs.theme) ? prefs.theme : 'system';
   state.lang = prefs.language === 'en' ? 'en' : 'zh-TW';
   state.current_project = data.current_project || null;
+  state.current_spec = data.current_spec || null;
+  state.current_revision = data.current_revision || null;
+  state.dirty = false;
   state.recent_projects = Array.isArray(data.recent_projects) ? data.recent_projects : [];
   state.default_projects_dir = data.default_projects_dir || '';
   paintTheme();
@@ -388,6 +432,7 @@ async function savePref(field, value) {
 }
 
 async function openProject(path) {
+  if (!canLeaveCurrent()) return;
   try {
     const res = await apiPost('/api/projects/open', {path});
     const data = await res.json();
@@ -415,8 +460,34 @@ byId('lang-select').addEventListener('change', e => {
   renderProjects();
   void savePref('language', state.lang);
 });
+byId('page-heading-input').addEventListener('input', () => {
+  const original = state.current_spec && state.current_spec.pages && state.current_spec.pages[0]
+    ? state.current_spec.pages[0].title || ''
+    : '';
+  state.dirty = byId('page-heading-input').value !== original;
+  byId('dirty-indicator').hidden = !state.dirty;
+});
+byId('spec-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!state.current_spec || !state.current_spec.pages || !state.current_spec.pages[0]) return;
+  const next = JSON.parse(JSON.stringify(state.current_spec));
+  next.pages[0].title = byId('page-heading-input').value.trim();
+  try {
+    const res = await apiPost('/api/projects/save', {revision: state.current_revision, spec: next});
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('home-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    applyPayload(data);
+    setStatus('home-status', tr('saved'));
+  } catch {
+    setStatus('home-status', tr('loadFailed'), true);
+  }
+});
 byId('create-form').addEventListener('submit', async e => {
   e.preventDefault();
+  if (!canLeaveCurrent()) return;
   const name = byId('project-name').value.trim();
   const parent = byId('project-parent').value.trim();
   try {
@@ -438,6 +509,7 @@ byId('open-form').addEventListener('submit', async e => {
   await openProject(byId('open-path').value.trim());
 });
 byId('close-project').addEventListener('click', async () => {
+  if (!canLeaveCurrent()) return;
   try {
     const res = await apiPost('/api/projects/close', {});
     const data = await res.json();
