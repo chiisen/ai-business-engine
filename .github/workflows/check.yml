@@ -32,3 +32,29 @@ jobs:
           ./node_modules/.bin/playwright install chromium
       - name: Generate twice and test the standalone app
         run: python3 tests/browser.py
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18.7
+        env:
+          POSTGRES_PASSWORD: disposable-ci
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGDATABASE: postgres
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPORT: ${{ job.services.postgres.ports['5432'] }}
+      PGPASSWORD: disposable-ci
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install 'psycopg[binary]==3.3.11'
+          .venv/bin/python tests/parity.py
+          .venv/bin/python postgres/check.py
