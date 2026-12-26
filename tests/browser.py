@@ -164,6 +164,26 @@ with tempfile.TemporaryDirectory() as tmp:
             assert tpl_two['pages'][0]['title']=='金流管理'
             assert tpl_two['pages'][0]['blocks'][1]['type']=='line_chart'
             assert tpl_two['pages'][0]['blocks'][1]['bind']=='revenue.captured'
+            import urllib.request, urllib.error
+            def plat_post(ep, data):
+                req=urllib.request.Request(plat_url+ep,data=json.dumps(data).encode(),
+                    headers={'Content-Type':'application/json','Origin':plat_url,'X-Platform-Request':'1'})
+                return urllib.request.urlopen(req)
+            plat_post('/api/projects/open',{'path':str(root)})
+            (root/'.payment-demo/backup.sqlite').unlink(missing_ok=True)
+            assert plat_post('/api/projects/database/backup',{}).status==201
+            assert (root/'.payment-demo/backup.sqlite').exists()
+            assert plat_post('/api/projects/database/restore',{'confirm':True}).status==200
+            # Cross-project / wrong marker backup must be rejected
+            wrong=sqlite3.connect(root/'.payment-demo/backup.sqlite')
+            wrong.execute('PRAGMA application_id = 12345')
+            wrong.commit()
+            wrong.close()
+            try:
+                plat_post('/api/projects/database/restore',{'confirm':True})
+                raise AssertionError('expected cross-project rejection')
+            except urllib.error.HTTPError as err:
+                assert err.code==400
         finally:
             plat.terminate()
     print('Platform dashboard passed',flush=True)

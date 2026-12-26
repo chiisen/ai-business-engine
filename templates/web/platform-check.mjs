@@ -21,8 +21,8 @@ try {
   await page.locator('html[lang=zh-TW]').waitFor({state: 'attached'})
   await page.getByText('尚未開啟專案').waitFor()
   await page.getByText('尚未建立或開啟任何專案').waitFor()
-  assert.equal(await page.locator('nav button').count(), 5)
-  assert.equal(await page.locator('nav .upcoming[aria-disabled="true"]').count(), 3)
+  assert.equal(await page.locator('nav button').count(), 6)
+  assert.equal(await page.locator('nav .upcoming[aria-disabled="true"]').count(), 2)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 
   // Keyboard navigation to settings and back home
@@ -162,6 +162,19 @@ try {
   await page.reload()
   await page.getByRole('button', {name: '權限'}).click()
   assert.equal(await page.getByLabel('auditor orders.list').isChecked(), true)
+  await page.getByRole('button', {name: '首頁'}).click()
+
+  // Database view: schema, pending migration preview, PostgreSQL read-only notice, unconfirmed restore rejected
+  await page.getByRole('button', {name: '資料庫'}).click()
+  await page.getByRole('heading', {level: 1, name: '資料庫'}).waitFor()
+  await page.getByText('PostgreSQL：未設定（唯讀狀態檢視').waitFor()
+  await page.locator('#db-tables').filter({hasText: 'orders'}).waitFor()
+  await page.locator('#db-migrations').filter({hasText: 'CREATE TABLE orders'}).waitFor()
+  assert.equal((await fetch(endpoint + '/api/projects/database/restore', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Origin': endpoint, 'X-Platform-Request': '1'},
+    body: JSON.stringify({confirm: false})
+  })).status, 400)
   await page.getByRole('button', {name: '首頁'}).click()
 
   // Close current project returns indicator to empty while keeping recent list

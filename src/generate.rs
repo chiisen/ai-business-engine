@@ -288,6 +288,42 @@ fn render(s: &Value) -> Result<Files> {
     }
     Ok(files)
 }
+pub fn db_preview(dir: &Path, spec: &Value) -> Result<Value> {
+    let mut old = Files::new();
+    let gen_dir = dir.join(OUT);
+    if let Ok(m) = gen_dir.symlink_metadata()
+        && m.is_dir()
+    {
+        let mig_dir = gen_dir.join("migrations");
+        if mig_dir.is_dir() {
+            scan(&mig_dir, &gen_dir, &mut old)?;
+        }
+        let proj = gen_dir.join("project.json");
+        if proj.is_file() {
+            old.insert("project.json".into(), fs::read_to_string(proj)?);
+        }
+    }
+    let applied: Vec<String> = old
+        .keys()
+        .filter(|k| k.starts_with("migrations/"))
+        .cloned()
+        .collect();
+    let mut next = Files::new();
+    let migration_error = migrations::generate(spec, &old, &mut next)
+        .err()
+        .map(|e| e.to_string());
+    let pending: Vec<Value> = next
+        .iter()
+        .filter(|(k, v)| k.starts_with("migrations/") && old.get(*k) != Some(*v))
+        .map(|(k, v)| json!({"file": k, "sql": v}))
+        .collect();
+    Ok(json!({
+        "applied_migrations": applied,
+        "pending_migrations": pending,
+        "migration_error": migration_error,
+    }))
+}
+
 pub fn run(expected: Option<&str>) -> Result<Value> {
     plan(read()?, expected)
 }

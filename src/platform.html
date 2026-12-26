@@ -67,10 +67,10 @@ ul.recent li:first-child{border-top:0}
     <button type="button" id="nav-home" aria-current="page">首頁</button>
     <button type="button" id="nav-templates">範本庫</button>
     <button type="button" id="nav-studio">Studio</button>
+    <button type="button" id="nav-database">資料庫</button>
     <button type="button" id="nav-permissions">權限</button>
     <button type="button" id="nav-settings">系統設定</button>
     <span class="upcoming" aria-disabled="true"><span data-i18n="aiChat">AI 對話</span><span class="badge" data-i18n="soon">尚未開放</span></span>
-    <span class="upcoming" aria-disabled="true"><span data-i18n="database">資料庫</span><span class="badge" data-i18n="soon">尚未開放</span></span>
     <span class="upcoming" aria-disabled="true"><span data-i18n="release">發布</span><span class="badge" data-i18n="soon">尚未開放</span></span>
   </nav>
 
@@ -183,6 +183,34 @@ ul.recent li:first-child{border-top:0}
       </div>
     </div>
 
+    <div id="view-database" hidden>
+      <section id="db-empty" hidden>
+        <p id="db-empty-text">請先開啟專案，即可檢視資料庫結構與遷移預覽。</p>
+      </section>
+      <div id="db-workspace" hidden>
+        <section>
+          <h2 id="db-heading">本機資料庫狀態</h2>
+          <div id="db-meta" class="hint"></div>
+          <div id="db-pg-status" class="hint" style="margin-top:6px"></div>
+          <div class="actions" style="margin-top:12px">
+            <button type="button" class="secondary" id="db-backup-btn">建立備份</button>
+            <button type="button" class="secondary" id="db-restore-btn">還原備份</button>
+          </div>
+          <div id="db-status" class="status" role="status" aria-live="polite"></div>
+        </section>
+        <div class="grid">
+          <section>
+            <h2 id="db-tables-heading">資料表與關聯</h2>
+            <ul id="db-tables" class="recent"></ul>
+          </section>
+          <section>
+            <h2 id="db-mig-heading">待執行遷移預覽</h2>
+            <pre id="db-migrations" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.82rem;margin:0"></pre>
+          </section>
+        </div>
+      </div>
+    </div>
+
     <div id="view-permissions" hidden>
       <section id="perm-empty" hidden>
         <p id="perm-empty-text">請先開啟專案，即可編輯角色權限矩陣。</p>
@@ -273,6 +301,18 @@ const I18N = {
     studioCancelled: '已還原未儲存的積木變更。',
     aiChat: 'AI 對話',
     database: '資料庫',
+    dbEmpty: '請先開啟專案，即可檢視資料庫結構與遷移預覽。',
+    dbHeading: '本機資料庫狀態',
+    dbTablesHeading: '資料表與關聯',
+    dbMigHeading: '待執行遷移預覽',
+    dbBackupBtn: '建立備份',
+    dbRestoreBtn: '還原備份',
+    dbBackupDone: '已建立一致備份 backup.sqlite。',
+    dbRestoreDone: '已驗證並還原備份。',
+    dbRestoreConfirm: '確認還原 backup.sqlite？系統會先驗證專案識別、完整性與外鍵，失敗時保留原資料。',
+    dbNoPending: '目前無待執行遷移。',
+    dbPgUnset: 'PostgreSQL：未設定（唯讀狀態檢視，不會啟動或連線正式服務）。',
+    dbPgSet: 'PostgreSQL：已偵測環境變數（唯讀狀態檢視，不會啟動或連線正式服務）。',
     permissions: '權限',
     permEmpty: '請先開啟專案，即可編輯角色權限矩陣。',
     permHeading: '角色權限矩陣',
@@ -366,6 +406,18 @@ const I18N = {
     studioCancelled: 'Reverted unsaved block changes.',
     aiChat: 'AI Chat',
     database: 'Database',
+    dbEmpty: 'Open a project first to inspect schema and pending migrations.',
+    dbHeading: 'Local database status',
+    dbTablesHeading: 'Tables & relations',
+    dbMigHeading: 'Pending migrations preview',
+    dbBackupBtn: 'Create backup',
+    dbRestoreBtn: 'Restore backup',
+    dbBackupDone: 'Created consistent backup.sqlite.',
+    dbRestoreDone: 'Verified and restored backup.',
+    dbRestoreConfirm: 'Restore backup.sqlite? Project ID, integrity, and foreign keys are verified before replacing.',
+    dbNoPending: 'No pending migrations.',
+    dbPgUnset: 'PostgreSQL: not configured (read-only status only; never connects).',
+    dbPgSet: 'PostgreSQL: env var detected (read-only status only; never connects).',
     permissions: 'Permissions',
     permEmpty: 'Open a project first to manage its role permission matrix.',
     permHeading: 'Role permission matrix',
@@ -476,6 +528,7 @@ function renderText() {
   byId('nav-home').textContent = tr('home');
   byId('nav-templates').textContent = tr('templates');
   byId('nav-studio').textContent = tr('studio');
+  byId('nav-database').textContent = tr('database');
   byId('nav-permissions').textContent = tr('permissions');
   byId('nav-settings').textContent = tr('settings');
   document.querySelectorAll('[data-i18n]').forEach(el => {
@@ -487,9 +540,17 @@ function renderText() {
       ? tr('templates')
       : state.view === 'studio'
         ? tr('studio')
-        : state.view === 'permissions' ? tr('permissions') : tr('homeTitle');
+        : state.view === 'database'
+          ? tr('database')
+          : state.view === 'permissions' ? tr('permissions') : tr('homeTitle');
   byId('page-title').textContent = titleText;
   document.title = titleText + ' · AI Business Engine';
+  byId('db-empty-text').textContent = tr('dbEmpty');
+  byId('db-heading').textContent = tr('dbHeading');
+  byId('db-tables-heading').textContent = tr('dbTablesHeading');
+  byId('db-mig-heading').textContent = tr('dbMigHeading');
+  byId('db-backup-btn').textContent = tr('dbBackupBtn');
+  byId('db-restore-btn').textContent = tr('dbRestoreBtn');
   byId('perm-empty-text').textContent = tr('permEmpty');
   byId('perm-heading').textContent = tr('permHeading');
   byId('perm-desc').textContent = tr('permDesc');
@@ -852,21 +913,81 @@ function renderPermissions() {
   byId('perm-diff').textContent = orig !== next ? '- ' + orig + '\n+ ' + next : tr('studioNoDiff');
 }
 
+async function loadDatabase() {
+  if (!state.current_project) {
+    byId('db-empty').hidden = false;
+    byId('db-workspace').hidden = true;
+    return;
+  }
+  byId('db-empty').hidden = true;
+  byId('db-workspace').hidden = false;
+  try {
+    const res = await fetch('/api/projects/database');
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('db-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    byId('db-meta').textContent =
+      data.mode + ' · ' + data.db_path +
+      ' (' + (data.db_exists ? 'v' + (data.user_version ?? 0) : 'not initialized') + ')' +
+      ' · ' + data.application_id;
+    byId('db-pg-status').textContent = data.postgres_status && data.postgres_status.configured
+      ? tr('dbPgSet')
+      : tr('dbPgUnset');
+    byId('db-backup-btn').disabled = !data.db_exists || data.backup_exists;
+    byId('db-restore-btn').disabled = !data.backup_exists;
+    const ul = byId('db-tables');
+    ul.textContent = '';
+    for (const tbl of data.tables || []) {
+      const li = document.createElement('li');
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const title = document.createElement('strong');
+      title.textContent = tbl.id + (tbl.system ? ' (system)' : '');
+      const sub = document.createElement('small');
+      if (tbl.fields) {
+        const cols = Object.entries(tbl.fields).map(([k, v]) => k + ':' + v).join(', ');
+        const refs = tbl.references ? ' · FK: ' + JSON.stringify(tbl.references) : '';
+        sub.textContent = cols + refs;
+      } else {
+        sub.textContent = 'engine-managed table';
+      }
+      meta.append(title, sub);
+      li.append(meta);
+      ul.append(li);
+    }
+    if (data.migration_error) {
+      byId('db-migrations').textContent = data.migration_error;
+    } else if (data.pending_migrations && data.pending_migrations.length) {
+      byId('db-migrations').textContent = data.pending_migrations
+        .map(m => '-- ' + m.file + '\n' + m.sql).join('\n\n');
+    } else {
+      byId('db-migrations').textContent = tr('dbNoPending');
+    }
+  } catch {
+    setStatus('db-status', tr('loadFailed'), true);
+  }
+}
+
 function switchView(view, moveFocus = false) {
   state.view = view;
   byId('view-home').hidden = view !== 'home';
   byId('view-templates').hidden = view !== 'templates';
   byId('view-studio').hidden = view !== 'studio';
+  byId('view-database').hidden = view !== 'database';
   byId('view-permissions').hidden = view !== 'permissions';
   byId('view-settings').hidden = view !== 'settings';
   byId('nav-home').setAttribute('aria-current', view === 'home' ? 'page' : 'false');
   byId('nav-templates').setAttribute('aria-current', view === 'templates' ? 'page' : 'false');
   byId('nav-studio').setAttribute('aria-current', view === 'studio' ? 'page' : 'false');
+  byId('nav-database').setAttribute('aria-current', view === 'database' ? 'page' : 'false');
   byId('nav-permissions').setAttribute('aria-current', view === 'permissions' ? 'page' : 'false');
   byId('nav-settings').setAttribute('aria-current', view === 'settings' ? 'page' : 'false');
   renderText();
   if (view === 'templates') renderTemplates();
   if (view === 'studio') renderStudio();
+  if (view === 'database') void loadDatabase();
   if (view === 'permissions') renderPermissions();
   if (moveFocus) byId('page-title').focus();
 }
@@ -973,6 +1094,36 @@ byId('studio-launch-btn').addEventListener('click', async () => {
     setStatus('studio-status', tr('studioLaunched'));
   } catch {
     setStatus('studio-status', tr('loadFailed'), true);
+  }
+});
+byId('nav-database').addEventListener('click', () => switchView('database', true));
+byId('db-backup-btn').addEventListener('click', async () => {
+  try {
+    const res = await apiPost('/api/projects/database/backup', {});
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('db-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    setStatus('db-status', tr('dbBackupDone'));
+    await loadDatabase();
+  } catch {
+    setStatus('db-status', tr('loadFailed'), true);
+  }
+});
+byId('db-restore-btn').addEventListener('click', async () => {
+  if (!window.confirm(tr('dbRestoreConfirm'))) return;
+  try {
+    const res = await apiPost('/api/projects/database/restore', {confirm: true});
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('db-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    setStatus('db-status', tr('dbRestoreDone'));
+    await loadDatabase();
+  } catch {
+    setStatus('db-status', tr('loadFailed'), true);
   }
 });
 byId('nav-permissions').addEventListener('click', () => switchView('permissions', true));

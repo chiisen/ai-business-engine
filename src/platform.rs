@@ -90,6 +90,63 @@ fn record_project(db: &Connection, name: &str, path: &Path, spec_version: &str) 
     Ok(entry)
 }
 
+fn project_db_path(dir: &Path, spec: &Value) -> (String, PathBuf, i64) {
+    let has_payments = spec["payments"]
+        .as_array()
+        .is_some_and(|arr| !arr.is_empty());
+    if has_payments {
+        let demo = dir.join(".payment-demo/demo.sqlite");
+        if demo.exists() {
+            return ("demo".into(), demo, 0x41424544);
+        }
+        let standalone = dir.join(".payment-standalone/business.sqlite");
+        if standalone.exists() {
+            return ("standalone".into(), standalone, 0x41424553);
+        }
+        ("demo".into(), demo, 0x41424544)
+    } else {
+        (
+            "data_entity".into(),
+            dir.join(".app-data/app.sqlite"),
+            0x41424545,
+        )
+    }
+}
+
+fn current_project_dir(db: &Connection) -> Result<Option<PathBuf>> {
+    let Some(raw) = get_state(db, "current_project")? else {
+        return Ok(None);
+    };
+    let val: Value = serde_json::from_str(&raw)?;
+    let path = PathBuf::from(val["path"].as_str().unwrap_or(""));
+    if path.as_os_str().is_empty()
+        || has_parent_traversal(&path)
+        || !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir())
+    {
+        return Err("project directory unavailable".into());
+    }
+    Ok(Some(path))
+}
+
+fn verify_sqlite_backup(path: &Path, expected_marker: i64) -> Result<()> {
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
+        return Err("backup file missing".into());
+    }
+    let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let marker: i64 = conn.query_row("PRAGMA application_id", [], |r| r.get(0))?;
+    if marker != expected_marker {
+        return Err("backup belongs to a different project or mode".into());
+    }
+    let integrity: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+    if integrity != "ok" {
+        return Err("backup integrity check failed".into());
+    }
+    if conn.prepare("PRAGMA foreign_key_check")?.exists([])? {
+        return Err("backup foreign key check failed".into());
+    }
+    Ok(())
+}
+
 fn state_json(db: &Connection, default_root: &Path) -> Result<Value> {
     let preferences = load_prefs(db)?;
     let mut current_project: Value = get_state(db, "current_project")?
@@ -260,6 +317,155 @@ fn handle(
         ("GET", "/api/templates") => {
             let list = templates::catalog()?;
             json_reply(stream, "200 OK", &json!({ "templates": list }))?;
+        }
+        ("GET", "/api/projects/database") => {
+            let Some(dir) = current_project_dir(db)? else {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "no current project"}),
+                )?;
+                return Ok(());
+            };
+            let spec = read_at(&dir)?;
+            let (mode, db_path, marker) = project_db_path(&dir, &spec);
+            let exists = fs::symlink_metadata(&db_path).is_ok_and(|m| m.is_file());
+            let backup_path = db_path.with_file_name("backup.sqlite");
+            let backup_exists = fs::symlink_metadata(&backup_path).is_ok_and(|m| m.is_file());
+            let user_version = if exists {
+                Connection::open_with_flags(&db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .and_then(|c| c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)))
+                    .ok()
+            } else {
+                None
+            };
+            let preview = generate::db_preview(&dir, &spec)?;
+            let mut tables: Vec<Value> = spec["entities"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|e| {
+                    json!({
+                        "id": e["id"],
+                        "fields": e["fields"],
+                        "required": e.get("required").cloned().unwrap_or(Value::Null),
+                        "unique": e.get("unique").cloned().unwrap_or(Value::Null),
+                        "references": e.get("references").cloned().unwrap_or(Value::Null),
+                    })
+                })
+                .collect();
+            if spec["payments"].as_array().is_some_and(|a| !a.is_empty()) {
+                for sys in [
+                    "tenants",
+                    "ledger",
+                    "attempts",
+                    "export_audit",
+                    "refund_requests",
+                ] {
+                    tables.push(json!({"id": sys, "system": true}));
+                }
+            } else {
+                tables.push(json!({"id": "tenants", "system": true}));
+            }
+            let pg_configured = std::env::var_os("ABE_DATABASE").is_some()
+                || std::env::var_os("DATABASE_URL").is_some();
+            json_reply(
+                stream,
+                "200 OK",
+                &json!({
+                    "mode": mode,
+                    "db_exists": exists,
+                    "db_path": db_path.strip_prefix(&dir).unwrap_or(&db_path).to_string_lossy(),
+                    "application_id": format!("0x{marker:x}"),
+                    "user_version": user_version,
+                    "backup_exists": backup_exists,
+                    "tables": tables,
+                    "applied_migrations": preview["applied_migrations"],
+                    "pending_migrations": preview["pending_migrations"],
+                    "migration_error": preview["migration_error"],
+                    "postgres_status": {
+                        "configured": pg_configured,
+                        "mode": "readonly_preview_only"
+                    }
+                }),
+            )?;
+        }
+        ("POST", "/api/projects/database/backup") => {
+            let Some(dir) = current_project_dir(db)? else {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "no current project"}),
+                )?;
+                return Ok(());
+            };
+            let spec = read_at(&dir)?;
+            let (_mode, db_path, _marker) = project_db_path(&dir, &spec);
+            if !fs::symlink_metadata(&db_path).is_ok_and(|m| m.is_file()) {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "database not initialized"}),
+                )?;
+                return Ok(());
+            }
+            let backup_path = db_path.with_file_name("backup.sqlite");
+            if backup_path.try_exists()? || backup_path.is_symlink() {
+                json_reply(
+                    stream,
+                    "409 Conflict",
+                    &json!({"error": "backup already exists"}),
+                )?;
+                return Ok(());
+            }
+            let conn = Connection::open(&db_path)?;
+            let escaped = backup_path.to_string_lossy().replace('\'', "''");
+            conn.execute_batch(&format!("VACUUM INTO '{escaped}'"))?;
+            json_reply(stream, "201 Created", &json!({"backup": true}))?;
+        }
+        ("POST", "/api/projects/database/restore") => {
+            let value: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            if value["confirm"] != true {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "confirmation required"}),
+                )?;
+                return Ok(());
+            }
+            let Some(dir) = current_project_dir(db)? else {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "no current project"}),
+                )?;
+                return Ok(());
+            };
+            let spec = read_at(&dir)?;
+            let (_mode, db_path, marker) = project_db_path(&dir, &spec);
+            let backup_path = db_path.with_file_name("backup.sqlite");
+            if let Err(err) = verify_sqlite_backup(&backup_path, marker) {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": err.to_string()}),
+                )?;
+                return Ok(());
+            }
+            if db_path.is_symlink() {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "invalid database path"}),
+                )?;
+                return Ok(());
+            }
+            let parent = db_path.parent().unwrap();
+            let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+            fs::copy(&backup_path, temp.path())?;
+            temp.as_file_mut().sync_all()?;
+            temp.persist(&db_path)?;
+            json_reply(stream, "200 OK", &json!({"restored": true}))?;
         }
         ("POST", "/api/preferences") => {
             let value: Value = match serde_json::from_slice(&body) {
