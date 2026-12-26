@@ -21,8 +21,8 @@ try {
   await page.locator('html[lang=zh-TW]').waitFor({state: 'attached'})
   await page.getByText('尚未開啟專案').waitFor()
   await page.getByText('尚未建立或開啟任何專案').waitFor()
-  assert.equal(await page.locator('nav button').count(), 7)
-  assert.equal(await page.locator('nav .upcoming[aria-disabled="true"]').count(), 1)
+  assert.equal(await page.locator('nav button').count(), 8)
+  assert.equal(await page.locator('nav .upcoming[aria-disabled="true"]').count(), 0)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 
   // Keyboard navigation to settings and back home
@@ -237,6 +237,26 @@ try {
   await page.getByText('已復原上次規格變更。').waitFor()
   await page.getByRole('button', {name: '首頁'}).click()
   assert.equal(await page.getByLabel('首頁標題（project.json）').inputValue(), '金流管理')
+
+  // Release view: build metadata, protected release gate, explicit confirm required
+  await page.getByRole('button', {name: '發布'}).click()
+  await page.getByRole('heading', {level: 1, name: '發布'}).waitFor()
+  await page.locator('#rel-gate-info').filter({hasText: 'linux-x64'}).waitFor()
+  assert.equal(await page.getByRole('button', {name: '申請發布'}).isDisabled(), true)
+  assert.equal((await fetch(endpoint + '/api/projects/release', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Origin': endpoint, 'X-Platform-Request': '1'},
+    body: JSON.stringify({confirm: false})
+  })).status, 400)
+  assert.equal((await fetch(endpoint + '/api/projects/build', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Origin': endpoint, 'X-Platform-Request': '1'},
+    body: JSON.stringify({mode: 'invalid'})
+  })).status, 400)
+  await page.locator('#rel-confirm').check()
+  await page.getByRole('button', {name: '申請發布'}).click()
+  await page.locator('#rel-status.error').filter({hasText: 'protected release gate'}).waitFor()
+  await page.getByRole('button', {name: '首頁'}).click()
 
   // Close current project returns indicator to empty while keeping recent list
   await page.getByRole('button', {name: '關閉目前專案'}).click()

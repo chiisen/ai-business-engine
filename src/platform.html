@@ -70,8 +70,8 @@ ul.recent li:first-child{border-top:0}
     <button type="button" id="nav-ai">AI 對話</button>
     <button type="button" id="nav-database">資料庫</button>
     <button type="button" id="nav-permissions">權限</button>
+    <button type="button" id="nav-release">發布</button>
     <button type="button" id="nav-settings">系統設定</button>
-    <span class="upcoming" aria-disabled="true"><span data-i18n="release">發布</span><span class="badge" data-i18n="soon">尚未開放</span></span>
   </nav>
 
   <main id="main">
@@ -267,6 +267,34 @@ ul.recent li:first-child{border-top:0}
       </div>
     </div>
 
+    <div id="view-release" hidden>
+      <section id="rel-empty" hidden>
+        <p id="rel-empty-text">請先開啟專案，即可執行本機建置、匯出與檢視發布審核狀態。</p>
+      </section>
+      <div id="rel-workspace" hidden>
+        <section>
+          <h2 id="rel-build-heading">本機建置與匯出</h2>
+          <div id="rel-meta" class="hint"></div>
+          <div id="rel-artifacts" class="hint" style="margin-top:6px"></div>
+          <div class="actions" style="margin-top:12px">
+            <button type="button" class="primary" id="rel-export-btn" style="margin-top:0">匯出原始碼</button>
+            <button type="button" class="secondary" id="rel-binary-btn">建置本機執行檔</button>
+          </div>
+          <div id="rel-status" class="status" role="status" aria-live="polite"></div>
+        </section>
+        <section>
+          <h2 id="rel-gate-heading">公開發布（受保護）</h2>
+          <p id="rel-gate-desc">本機建置與公開發布分離。公開發布須先通過三平台原生驗證（linux-x64 / windows-x64 / macos-arm64）、受保護 release 環境與審核者核准。</p>
+          <div id="rel-gate-info" class="hint"></div>
+          <label style="display:flex;align-items:center;gap:8px;margin-top:12px">
+            <input type="checkbox" id="rel-confirm" style="width:auto">
+            <span id="rel-confirm-label">我已核對版本、目標平台與附件校驗結果</span>
+          </label>
+          <button type="button" class="secondary" id="rel-publish-btn" style="margin-top:12px" disabled>申請發布</button>
+        </section>
+      </div>
+    </div>
+
     <div id="view-settings" hidden>
       <section class="settings">
         <h2 id="settings-heading">系統設定</h2>
@@ -385,6 +413,17 @@ const I18N = {
     permExists: '角色名稱已存在。',
     permLastRole: '至少須保留一個角色。',
     release: '發布',
+    relEmpty: '請先開啟專案，即可執行本機建置、匯出與檢視發布審核狀態。',
+    relBuildHeading: '本機建置與匯出',
+    relExportBtn: '匯出原始碼',
+    relBinaryBtn: '建置本機執行檔',
+    relGateHeading: '公開發布（受保護）',
+    relGateDesc: '本機建置與公開發布分離。公開發布須先通過三平台原生驗證（linux-x64 / windows-x64 / macos-arm64）、受保護 release 環境與審核者核准。',
+    relConfirmLabel: '我已核對版本、目標平台與附件校驗結果',
+    relPublishBtn: '申請發布',
+    relWorking: '建置處理中，請稍候…',
+    relExported: '已匯出原始碼至 export/。',
+    relBuilt: '已建置本機執行檔：',
     soon: '尚未開放',
     noProject: '尚未開啟專案',
     currentProject: '目前專案：',
@@ -511,6 +550,17 @@ const I18N = {
     permExists: 'Role already exists.',
     permLastRole: 'At least one role is required.',
     release: 'Release',
+    relEmpty: 'Open a project first to build, export, and check protected release status.',
+    relBuildHeading: 'Local build & export',
+    relExportBtn: 'Export source',
+    relBinaryBtn: 'Build local binary',
+    relGateHeading: 'Public release (protected)',
+    relGateDesc: 'Local builds are separate from public releases. Publishing requires 3-platform verification (linux-x64 / windows-x64 / macos-arm64), protected release environment, and reviewer approval.',
+    relConfirmLabel: 'I verified the version, targets, and artifact checksums',
+    relPublishBtn: 'Request release',
+    relWorking: 'Building, please wait…',
+    relExported: 'Exported source to export/.',
+    relBuilt: 'Built local binary: ',
     soon: 'Coming soon',
     noProject: 'No project open',
     currentProject: 'Current project: ',
@@ -623,6 +673,7 @@ function renderText() {
   byId('nav-ai').textContent = tr('aiChat');
   byId('nav-database').textContent = tr('database');
   byId('nav-permissions').textContent = tr('permissions');
+  byId('nav-release').textContent = tr('release');
   byId('nav-settings').textContent = tr('settings');
   document.querySelectorAll('[data-i18n]').forEach(el => {
     el.textContent = tr(el.dataset.i18n);
@@ -637,9 +688,19 @@ function renderText() {
           ? tr('aiChat')
           : state.view === 'database'
             ? tr('database')
-            : state.view === 'permissions' ? tr('permissions') : tr('homeTitle');
+            : state.view === 'permissions'
+              ? tr('permissions')
+              : state.view === 'release' ? tr('release') : tr('homeTitle');
   byId('page-title').textContent = titleText;
   document.title = titleText + ' · AI Business Engine';
+  byId('rel-empty-text').textContent = tr('relEmpty');
+  byId('rel-build-heading').textContent = tr('relBuildHeading');
+  byId('rel-export-btn').textContent = tr('relExportBtn');
+  byId('rel-binary-btn').textContent = tr('relBinaryBtn');
+  byId('rel-gate-heading').textContent = tr('relGateHeading');
+  byId('rel-gate-desc').textContent = tr('relGateDesc');
+  byId('rel-confirm-label').textContent = tr('relConfirmLabel');
+  byId('rel-publish-btn').textContent = tr('relPublishBtn');
   byId('ai-chat-empty-text').textContent = tr('aiChatEmpty');
   byId('ai-chat-heading').textContent = tr('aiChatHeading');
   byId('ai-prompt-label').textContent = tr('aiPromptLabel');
@@ -1172,6 +1233,38 @@ function renderAiChat() {
     '\n\nexport: ' + JSON.stringify(state.ai_proposal.proposed_spec.reports);
 }
 
+async function loadRelease() {
+  if (!state.current_project) {
+    byId('rel-empty').hidden = false;
+    byId('rel-workspace').hidden = true;
+    return;
+  }
+  byId('rel-empty').hidden = true;
+  byId('rel-workspace').hidden = false;
+  try {
+    const res = await fetch('/api/projects/release-status');
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('rel-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    byId('rel-meta').textContent =
+      data.project + ' · ' + tr('specVersion') + data.spec_version + ' · rev ' + String(data.revision || '').slice(0, 12);
+    const a = data.artifacts || {};
+    byId('rel-artifacts').textContent =
+      'generated/: ' + (a.generated ? 'ready' : '-') +
+      ' · export/: ' + (a.export ? 'ready' : '-') +
+      ' · binary: ' + (a.binary ? a.binary_path : '-');
+    const g = data.release_gate || {};
+    byId('rel-gate-info').textContent =
+      (g.targets || []).join(', ') + ' · ' + (g.workflow || '') +
+      ' · env: ' + (g.protected_environment || '') +
+      ' · live_payments_blocked=' + g.live_payments_blocked;
+  } catch {
+    setStatus('rel-status', tr('loadFailed'), true);
+  }
+}
+
 function switchView(view, moveFocus = false) {
   state.view = view;
   byId('view-home').hidden = view !== 'home';
@@ -1180,6 +1273,7 @@ function switchView(view, moveFocus = false) {
   byId('view-ai').hidden = view !== 'ai';
   byId('view-database').hidden = view !== 'database';
   byId('view-permissions').hidden = view !== 'permissions';
+  byId('view-release').hidden = view !== 'release';
   byId('view-settings').hidden = view !== 'settings';
   byId('nav-home').setAttribute('aria-current', view === 'home' ? 'page' : 'false');
   byId('nav-templates').setAttribute('aria-current', view === 'templates' ? 'page' : 'false');
@@ -1187,6 +1281,7 @@ function switchView(view, moveFocus = false) {
   byId('nav-ai').setAttribute('aria-current', view === 'ai' ? 'page' : 'false');
   byId('nav-database').setAttribute('aria-current', view === 'database' ? 'page' : 'false');
   byId('nav-permissions').setAttribute('aria-current', view === 'permissions' ? 'page' : 'false');
+  byId('nav-release').setAttribute('aria-current', view === 'release' ? 'page' : 'false');
   byId('nav-settings').setAttribute('aria-current', view === 'settings' ? 'page' : 'false');
   renderText();
   if (view === 'templates') renderTemplates();
@@ -1194,6 +1289,7 @@ function switchView(view, moveFocus = false) {
   if (view === 'ai') void loadAiConfig().then(renderAiChat);
   if (view === 'database') void loadDatabase();
   if (view === 'permissions') renderPermissions();
+  if (view === 'release') void loadRelease();
   if (view === 'settings') void loadAiConfig();
   if (moveFocus) byId('page-title').focus();
 }
@@ -1437,6 +1533,41 @@ byId('perm-save-btn').addEventListener('click', async () => {
     setStatus('perm-status', tr('saved'));
   } catch {
     setStatus('perm-status', tr('loadFailed'), true);
+  }
+});
+byId('nav-release').addEventListener('click', () => switchView('release', true));
+byId('rel-confirm').addEventListener('change', e => {
+  byId('rel-publish-btn').disabled = !e.target.checked;
+});
+async function runBuild(mode) {
+  setStatus('rel-status', tr('relWorking'));
+  byId('rel-export-btn').disabled = true;
+  byId('rel-binary-btn').disabled = true;
+  try {
+    const res = await apiPost('/api/projects/build', {mode});
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('rel-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    setStatus('rel-status', mode === 'export' ? tr('relExported') : tr('relBuilt') + data.path);
+    await loadRelease();
+  } catch {
+    setStatus('rel-status', tr('loadFailed'), true);
+  } finally {
+    byId('rel-export-btn').disabled = false;
+    byId('rel-binary-btn').disabled = false;
+  }
+}
+byId('rel-export-btn').addEventListener('click', () => void runBuild('export'));
+byId('rel-binary-btn').addEventListener('click', () => void runBuild('binary'));
+byId('rel-publish-btn').addEventListener('click', async () => {
+  try {
+    const res = await apiPost('/api/projects/release', {confirm: byId('rel-confirm').checked});
+    const data = await res.json();
+    setStatus('rel-status', tr('actionFailed') + errorText(data.error), !res.ok);
+  } catch {
+    setStatus('rel-status', tr('loadFailed'), true);
   }
 });
 byId('nav-settings').addEventListener('click', () => switchView('settings', true));

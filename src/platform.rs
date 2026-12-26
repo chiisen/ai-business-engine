@@ -956,6 +956,167 @@ fn handle(
             let payload = state_json(db, default_root)?;
             json_reply(stream, "200 OK", &payload)?;
         }
+        ("GET", "/api/projects/release-status") => {
+            let Some(dir) = current_project_dir(db)? else {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "no current project"}),
+                )?;
+                return Ok(());
+            };
+            let spec = read_at(&dir)?;
+            let revision = generate::hash(&spec.to_string());
+            let name = spec["project"].as_str().unwrap_or("app");
+            let bin = dir
+                .join("dist")
+                .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+            json_reply(
+                stream,
+                "200 OK",
+                &json!({
+                    "project": name,
+                    "spec_version": spec["spec_version"],
+                    "revision": revision,
+                    "artifacts": {
+                        "generated": dir.join("generated").is_dir(),
+                        "export": dir.join("export").is_dir(),
+                        "binary": bin.is_file(),
+                        "binary_path": bin.is_file().then(|| format!("dist/{name}{}", std::env::consts::EXE_SUFFIX)),
+                    },
+                    "release_gate": {
+                        "targets": ["linux-x64", "windows-x64", "macos-arm64"],
+                        "workflow": ".github/workflows/native.yml",
+                        "protected_environment": "release",
+                        "reviewer_required": true,
+                        "live_payments_blocked": true,
+                        "publish_enabled": false
+                    }
+                }),
+            )?;
+        }
+        ("POST", "/api/projects/build") => {
+            let value: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            let mode = value["mode"].as_str().unwrap_or("build");
+            let Some(dir) = current_project_dir(db)? else {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "no current project"}),
+                )?;
+                return Ok(());
+            };
+            let spec = read_at(&dir)?;
+            let Some(parent) = dir.parent() else {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "invalid project path"}),
+                )?;
+                return Ok(());
+            };
+            let Some(dir_name) = dir.file_name().and_then(|n| n.to_str()) else {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "invalid project name"}),
+                )?;
+                return Ok(());
+            };
+            if mode == "export" {
+                if dir.join("export").exists() {
+                    json_reply(
+                        stream,
+                        "409 Conflict",
+                        &json!({"error": "export directory already exists"}),
+                    )?;
+                    return Ok(());
+                }
+                let exe = std::env::current_exe()?;
+                let rev = generate::hash(&spec.to_string());
+                let mut child = Command::new(exe)
+                    .arg("mcp")
+                    .current_dir(&dir)
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()?;
+                if let Some(mut stdin) = child.stdin.take() {
+                    for req in [
+                        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}),
+                        json!({"jsonrpc":"2.0","method":"notifications/initialized","params":{}}),
+                        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"generate_code","arguments":{"revision":rev}}}),
+                        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"export_project","arguments":{}}}),
+                    ] {
+                        let _ = writeln!(stdin, "{req}");
+                    }
+                }
+                let out = child.wait_with_output()?;
+                if !out.status.success() || !dir.join("export").is_dir() {
+                    json_reply(
+                        stream,
+                        "500 Internal Server Error",
+                        &json!({"error": "source export failed; previous artifacts preserved"}),
+                    )?;
+                    return Ok(());
+                }
+                json_reply(
+                    stream,
+                    "200 OK",
+                    &json!({"mode": "export", "path": "export"}),
+                )?;
+            } else if mode == "binary" {
+                let exe = std::env::current_exe()?;
+                let out = Command::new(exe)
+                    .args(["build", dir_name])
+                    .current_dir(parent)
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::null())
+                    .output()?;
+                if !out.status.success() {
+                    json_reply(
+                        stream,
+                        "500 Internal Server Error",
+                        &json!({"error": "native build failed; previous artifacts preserved"}),
+                    )?;
+                    return Ok(());
+                }
+                let name = spec["project"].as_str().unwrap_or("app");
+                json_reply(
+                    stream,
+                    "200 OK",
+                    &json!({
+                        "mode": "binary",
+                        "path": format!("dist/{name}{}", std::env::consts::EXE_SUFFIX)
+                    }),
+                )?;
+            } else {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "unsupported build mode"}),
+                )?;
+            }
+        }
+        ("POST", "/api/projects/release") => {
+            let value: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            if value["confirm"] != true {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "explicit confirmation required"}),
+                )?;
+                return Ok(());
+            }
+            json_reply(
+                stream,
+                "403 Forbidden",
+                &json!({
+                    "error": "protected release gate active: requires native.yml 3-platform checks and approved release environment",
+                    "published": false
+                }),
+            )?;
+        }
         ("POST", "/api/projects/studio") => {
             let current: Value = match get_state(db, "current_project")?
                 .and_then(|raw| serde_json::from_str(&raw).ok())
