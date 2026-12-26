@@ -12,6 +12,7 @@
 - #35 建立範本庫（`src/templates.rs`、`GET /api/templates`）與搜尋、預覽、取消及建立獨立副本流程。
 - #36 整合 `payment-demo` 完整範本流程，於營收區塊依 `revenue.export` 授權顯示 CSV/XLSX 匯出入口並以瀏覽器驗證授權與未授權狀態。
 - #37 整合平台內建 Studio 分頁（拖拉／鍵盤排序、資料綁定、即時差異與模擬隔離預覽、取消還原、revision 衝突保護與啟動獨立 Vue Studio 預覽）。
+- #43 新增角色權限矩陣分頁，支援角色增刪、`owned`/`tenant` 範圍與獨立操作授權、差異預覽及引用驗證攔截。
 
 - #1 新增 0.1 版 JSON Schema、Rust 規格驗證入口及模擬金流規格回歸測試。
 - #2 新增專案 CLI、Builder MCP 與規格整批試算及原子替換。

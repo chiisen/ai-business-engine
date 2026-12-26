@@ -21,8 +21,8 @@ try {
   await page.locator('html[lang=zh-TW]').waitFor({state: 'attached'})
   await page.getByText('尚未開啟專案').waitFor()
   await page.getByText('尚未建立或開啟任何專案').waitFor()
-  assert.equal(await page.locator('nav button').count(), 4)
-  assert.equal(await page.locator('nav .upcoming[aria-disabled="true"]').count(), 4)
+  assert.equal(await page.locator('nav button').count(), 5)
+  assert.equal(await page.locator('nav .upcoming[aria-disabled="true"]').count(), 3)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 
   // Keyboard navigation to settings and back home
@@ -144,6 +144,24 @@ try {
   await page.getByRole('button', {name: 'Studio'}).click()
   assert.ok((await blockRows.nth(1).innerText()).includes('每日趨勢'))
   assert.equal(await blockRows.nth(1).getByRole('combobox').inputValue(), 'revenue.captured')
+  await page.getByRole('button', {name: '首頁'}).click()
+
+  // Permissions matrix: add role, toggle permission, reject revoking referenced read op, save
+  await page.getByRole('button', {name: '權限'}).click()
+  await page.getByRole('heading', {level: 1, name: '權限'}).waitFor()
+  await page.getByLabel('manager revenue.read').uncheck()
+  await page.getByRole('button', {name: '儲存權限'}).click()
+  await page.locator('#perm-status.error').waitFor()
+  await page.getByRole('button', {name: '取消變更'}).click()
+  await page.getByPlaceholder('auditor').fill('auditor')
+  await page.getByRole('button', {name: '新增角色'}).click()
+  await page.getByLabel('auditor orders.list').check()
+  await page.locator('#perm-diff').filter({hasText: 'auditor'}).waitFor()
+  await page.getByRole('button', {name: '儲存權限'}).click()
+  await page.getByText('已儲存規格。').waitFor()
+  await page.reload()
+  await page.getByRole('button', {name: '權限'}).click()
+  assert.equal(await page.getByLabel('auditor orders.list').isChecked(), true)
   await page.getByRole('button', {name: '首頁'}).click()
 
   // Close current project returns indicator to empty while keeping recent list

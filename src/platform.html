@@ -67,10 +67,10 @@ ul.recent li:first-child{border-top:0}
     <button type="button" id="nav-home" aria-current="page">首頁</button>
     <button type="button" id="nav-templates">範本庫</button>
     <button type="button" id="nav-studio">Studio</button>
+    <button type="button" id="nav-permissions">權限</button>
     <button type="button" id="nav-settings">系統設定</button>
     <span class="upcoming" aria-disabled="true"><span data-i18n="aiChat">AI 對話</span><span class="badge" data-i18n="soon">尚未開放</span></span>
     <span class="upcoming" aria-disabled="true"><span data-i18n="database">資料庫</span><span class="badge" data-i18n="soon">尚未開放</span></span>
-    <span class="upcoming" aria-disabled="true"><span data-i18n="permissions">權限</span><span class="badge" data-i18n="soon">尚未開放</span></span>
     <span class="upcoming" aria-disabled="true"><span data-i18n="release">發布</span><span class="badge" data-i18n="soon">尚未開放</span></span>
   </nav>
 
@@ -183,6 +183,34 @@ ul.recent li:first-child{border-top:0}
       </div>
     </div>
 
+    <div id="view-permissions" hidden>
+      <section id="perm-empty" hidden>
+        <p id="perm-empty-text">請先開啟專案，即可編輯角色權限矩陣。</p>
+      </section>
+      <div id="perm-workspace" hidden>
+        <section>
+          <h2 id="perm-heading">角色權限矩陣</h2>
+          <p id="perm-desc">預設拒絕未授權操作；API、畫面與 Runtime MCP 共用同一份 roles 設定。</p>
+          <div style="overflow-x:auto">
+            <table id="perm-table" style="width:100%;border-collapse:collapse;font-size:.9rem"></table>
+          </div>
+          <form id="perm-add-form" class="actions" style="margin-top:12px">
+            <input id="perm-new-role" required pattern="[a-z][a-z0-9_]*" autocomplete="off" placeholder="auditor" style="max-width:14rem">
+            <button type="submit" class="secondary" id="perm-add-btn">新增角色</button>
+          </form>
+          <div class="actions" style="margin-top:12px">
+            <button type="button" class="primary" id="perm-save-btn" style="margin-top:0">儲存權限</button>
+            <button type="button" class="secondary" id="perm-cancel-btn">取消變更</button>
+          </div>
+          <div id="perm-status" class="status" role="status" aria-live="polite"></div>
+        </section>
+        <section>
+          <h2 id="perm-diff-heading">權限差異預覽</h2>
+          <pre id="perm-diff" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;margin:0"></pre>
+        </section>
+      </div>
+    </div>
+
     <div id="view-settings" hidden>
       <section class="settings">
         <h2 id="settings-heading">系統設定</h2>
@@ -246,6 +274,19 @@ const I18N = {
     aiChat: 'AI 對話',
     database: '資料庫',
     permissions: '權限',
+    permEmpty: '請先開啟專案，即可編輯角色權限矩陣。',
+    permHeading: '角色權限矩陣',
+    permDesc: '預設拒絕未授權操作；API、畫面與 Runtime MCP 共用同一份 roles 設定。',
+    permAddBtn: '新增角色',
+    permSaveBtn: '儲存權限',
+    permDiffHeading: '權限差異預覽',
+    permRoleCol: '角色',
+    permScopeCol: '資料範圍',
+    scopeOwned: '本人 (owned)',
+    scopeTenant: '租戶 (tenant)',
+    permDelete: '刪除',
+    permExists: '角色名稱已存在。',
+    permLastRole: '至少須保留一個角色。',
     release: '發布',
     soon: '尚未開放',
     noProject: '尚未開啟專案',
@@ -326,6 +367,19 @@ const I18N = {
     aiChat: 'AI Chat',
     database: 'Database',
     permissions: 'Permissions',
+    permEmpty: 'Open a project first to manage its role permission matrix.',
+    permHeading: 'Role permission matrix',
+    permDesc: 'Default deny for unlisted operations; API, UI, and Runtime MCP share the same roles.',
+    permAddBtn: 'Add role',
+    permSaveBtn: 'Save permissions',
+    permDiffHeading: 'Permission diff preview',
+    permRoleCol: 'Role',
+    permScopeCol: 'Scope',
+    scopeOwned: 'Owned',
+    scopeTenant: 'Tenant',
+    permDelete: 'Delete',
+    permExists: 'Role already exists.',
+    permLastRole: 'At least one role is required.',
     release: 'Release',
     soon: 'Coming soon',
     noProject: 'No project open',
@@ -382,7 +436,8 @@ const state = {
   templates: [],
   selected_template: null,
   studio_blocks: [],
-  studio_drag: -1
+  studio_drag: -1,
+  perm_roles: {}
 };
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const byId = id => document.getElementById(id);
@@ -421,6 +476,7 @@ function renderText() {
   byId('nav-home').textContent = tr('home');
   byId('nav-templates').textContent = tr('templates');
   byId('nav-studio').textContent = tr('studio');
+  byId('nav-permissions').textContent = tr('permissions');
   byId('nav-settings').textContent = tr('settings');
   document.querySelectorAll('[data-i18n]').forEach(el => {
     el.textContent = tr(el.dataset.i18n);
@@ -429,9 +485,18 @@ function renderText() {
     ? tr('settings')
     : state.view === 'templates'
       ? tr('templates')
-      : state.view === 'studio' ? tr('studio') : tr('homeTitle');
+      : state.view === 'studio'
+        ? tr('studio')
+        : state.view === 'permissions' ? tr('permissions') : tr('homeTitle');
   byId('page-title').textContent = titleText;
   document.title = titleText + ' · AI Business Engine';
+  byId('perm-empty-text').textContent = tr('permEmpty');
+  byId('perm-heading').textContent = tr('permHeading');
+  byId('perm-desc').textContent = tr('permDesc');
+  byId('perm-add-btn').textContent = tr('permAddBtn');
+  byId('perm-save-btn').textContent = tr('permSaveBtn');
+  byId('perm-cancel-btn').textContent = tr('studioCancel');
+  byId('perm-diff-heading').textContent = tr('permDiffHeading');
   byId('studio-empty-text').textContent = tr('studioEmpty');
   byId('studio-blocks-heading').textContent = tr('studioBlocks');
   byId('studio-launch-btn').textContent = tr('studioLaunch');
@@ -668,19 +733,141 @@ function renderStudio() {
   byId('studio-launch-btn').hidden = !(state.current_spec.payments && state.current_spec.payments.length);
 }
 
+function availableOperations(spec) {
+  const ops = [];
+  for (const e of spec.entities || []) {
+    for (const v of ['list', 'create', 'update', 'delete']) ops.push(e.id + '.' + v);
+  }
+  for (const p of spec.payments || []) {
+    for (const v of ['simulate', 'refund_mock', 'request_refund', 'review']) ops.push(p.id + '.' + v);
+  }
+  for (const r of spec.reports || []) {
+    ops.push(r.id + '.read');
+    if (Array.isArray(r.export) && r.export.length) ops.push(r.id + '.export');
+  }
+  return ops;
+}
+
+function syncPermRoles() {
+  const src = state.current_spec && state.current_spec.roles ? state.current_spec.roles : {};
+  state.perm_roles = JSON.parse(JSON.stringify(src));
+}
+
+function renderPermissions() {
+  const ok = state.current_project && state.current_spec && state.current_spec.roles;
+  byId('perm-empty').hidden = Boolean(ok);
+  byId('perm-workspace').hidden = !ok;
+  if (!ok) return;
+  const ops = availableOperations(state.current_spec);
+  const table = byId('perm-table');
+  table.textContent = '';
+  const thead = document.createElement('thead');
+  const hrow = document.createElement('tr');
+  for (const col of [tr('permRoleCol'), tr('permScopeCol'), ...ops, '']) {
+    const th = document.createElement('th');
+    th.textContent = col;
+    th.style.textAlign = 'left';
+    th.style.padding = '8px 6px';
+    th.style.borderBottom = '1px solid var(--border)';
+    hrow.append(th);
+  }
+  thead.append(hrow);
+  table.append(thead);
+  const tbody = document.createElement('tbody');
+  const roleNames = Object.keys(state.perm_roles);
+  for (const rname of roleNames) {
+    const role = state.perm_roles[rname];
+    const row = document.createElement('tr');
+    const nameTd = document.createElement('td');
+    nameTd.style.padding = '8px 6px';
+    nameTd.style.borderBottom = '1px solid var(--border)';
+    const strong = document.createElement('strong');
+    strong.textContent = rname;
+    nameTd.append(strong);
+    row.append(nameTd);
+
+    const scopeTd = document.createElement('td');
+    scopeTd.style.padding = '8px 6px';
+    scopeTd.style.borderBottom = '1px solid var(--border)';
+    const sel = document.createElement('select');
+    sel.style.width = 'auto';
+    sel.setAttribute('aria-label', rname + ' ' + tr('permScopeCol'));
+    for (const [val, lbl] of [['owned', tr('scopeOwned')], ['tenant', tr('scopeTenant')]]) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = lbl;
+      sel.append(opt);
+    }
+    sel.value = role.scope;
+    sel.addEventListener('change', () => {
+      role.scope = sel.value;
+      renderPermissions();
+    });
+    scopeTd.append(sel);
+    row.append(scopeTd);
+
+    for (const op of ops) {
+      const td = document.createElement('td');
+      td.style.padding = '8px 6px';
+      td.style.borderBottom = '1px solid var(--border)';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.style.width = 'auto';
+      cb.setAttribute('aria-label', rname + ' ' + op);
+      cb.checked = Array.isArray(role.allow) && role.allow.includes(op);
+      cb.addEventListener('change', () => {
+        const set = new Set(role.allow || []);
+        if (cb.checked) set.add(op); else set.delete(op);
+        role.allow = Array.from(set);
+        renderPermissions();
+      });
+      td.append(cb);
+      row.append(td);
+    }
+
+    const delTd = document.createElement('td');
+    delTd.style.padding = '8px 6px';
+    delTd.style.borderBottom = '1px solid var(--border)';
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'secondary';
+    del.textContent = tr('permDelete');
+    del.disabled = roleNames.length <= 1;
+    del.addEventListener('click', () => {
+      if (Object.keys(state.perm_roles).length <= 1) {
+        setStatus('perm-status', tr('permLastRole'), true);
+        return;
+      }
+      delete state.perm_roles[rname];
+      renderPermissions();
+    });
+    delTd.append(del);
+    row.append(delTd);
+    tbody.append(row);
+  }
+  table.append(tbody);
+
+  const orig = JSON.stringify(state.current_spec.roles);
+  const next = JSON.stringify(state.perm_roles);
+  byId('perm-diff').textContent = orig !== next ? '- ' + orig + '\n+ ' + next : tr('studioNoDiff');
+}
+
 function switchView(view, moveFocus = false) {
   state.view = view;
   byId('view-home').hidden = view !== 'home';
   byId('view-templates').hidden = view !== 'templates';
   byId('view-studio').hidden = view !== 'studio';
+  byId('view-permissions').hidden = view !== 'permissions';
   byId('view-settings').hidden = view !== 'settings';
   byId('nav-home').setAttribute('aria-current', view === 'home' ? 'page' : 'false');
   byId('nav-templates').setAttribute('aria-current', view === 'templates' ? 'page' : 'false');
   byId('nav-studio').setAttribute('aria-current', view === 'studio' ? 'page' : 'false');
+  byId('nav-permissions').setAttribute('aria-current', view === 'permissions' ? 'page' : 'false');
   byId('nav-settings').setAttribute('aria-current', view === 'settings' ? 'page' : 'false');
   renderText();
   if (view === 'templates') renderTemplates();
   if (view === 'studio') renderStudio();
+  if (view === 'permissions') renderPermissions();
   if (moveFocus) byId('page-title').focus();
 }
 
@@ -695,10 +882,12 @@ function applyPayload(data) {
   state.recent_projects = Array.isArray(data.recent_projects) ? data.recent_projects : [];
   state.default_projects_dir = data.default_projects_dir || '';
   syncStudioBlocks();
+  syncPermRoles();
   paintTheme();
   renderText();
   renderProjects();
   if (state.view === 'studio') renderStudio();
+  if (state.view === 'permissions') renderPermissions();
 }
 
 async function apiPost(url, payload) {
@@ -784,6 +973,42 @@ byId('studio-launch-btn').addEventListener('click', async () => {
     setStatus('studio-status', tr('studioLaunched'));
   } catch {
     setStatus('studio-status', tr('loadFailed'), true);
+  }
+});
+byId('nav-permissions').addEventListener('click', () => switchView('permissions', true));
+byId('perm-add-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = byId('perm-new-role').value.trim();
+  if (!name) return;
+  if (state.perm_roles[name]) {
+    setStatus('perm-status', tr('permExists'), true);
+    return;
+  }
+  state.perm_roles[name] = {scope: 'owned', allow: []};
+  byId('perm-new-role').value = '';
+  setStatus('perm-status', '');
+  renderPermissions();
+});
+byId('perm-cancel-btn').addEventListener('click', () => {
+  syncPermRoles();
+  renderPermissions();
+  setStatus('perm-status', tr('studioCancelled'));
+});
+byId('perm-save-btn').addEventListener('click', async () => {
+  if (!state.current_spec) return;
+  const next = JSON.parse(JSON.stringify(state.current_spec));
+  next.roles = JSON.parse(JSON.stringify(state.perm_roles));
+  try {
+    const res = await apiPost('/api/projects/save', {revision: state.current_revision, spec: next});
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('perm-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    applyPayload(data);
+    setStatus('perm-status', tr('saved'));
+  } catch {
+    setStatus('perm-status', tr('loadFailed'), true);
   }
 });
 byId('nav-settings').addEventListener('click', () => switchView('settings', true));
