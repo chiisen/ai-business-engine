@@ -42,6 +42,18 @@ pub fn error(status: StatusCode) -> Error {
     (status, Json(json!({"error":status.as_u16()})))
 }
 impl App {
+    pub fn runtime(&self, op: &str) -> Result<&Identity, Error> {
+        let id = self.authorize(op)?;
+        if !SPEC["runtime_mcp"]["allow"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == op)
+        {
+            return Err(error(StatusCode::FORBIDDEN));
+        }
+        Ok(id)
+    }
     pub fn authorize(&self, op: &str) -> Result<&Identity, Error> {
         self.identity
             .as_ref()
@@ -75,16 +87,19 @@ pub fn list_orders(app: &App, f: Filter) -> Response {
         .db
         .lock()
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR))?;
-    let mut query=db.prepare("SELECT id,amount,status,created_at,currency FROM orders WHERE tenant_id=?1 AND (?2 IS NULL OR owner_id=?2) AND (instr(id,?3)>0 OR instr(status,?3)>0) AND (?4 IS NULL OR id=?4) ORDER BY created_at DESC,id LIMIT 21 OFFSET ?5").map_err(internal)?;
+    let filter = "FROM orders WHERE tenant_id=?1 AND (?2 IS NULL OR owner_id=?2) AND (instr(id,?3)>0 OR instr(status,?3)>0) AND (?4 IS NULL OR id=?4)";
+    let q = f.q.unwrap_or_default();
+    let total: i64 = db
+        .query_row(
+            &format!("SELECT count(*) {filter}"),
+            params![id.tenant, id.owner(), q, f.id],
+            |r| r.get(0),
+        )
+        .map_err(internal)?;
+    let mut query=db.prepare(&format!("SELECT id,amount,status,created_at,currency {filter} ORDER BY created_at DESC,id LIMIT 21 OFFSET ?5")).map_err(internal)?;
     let mut rows = query
         .query_map(
-            params![
-                id.tenant,
-                id.owner(),
-                f.q.unwrap_or_default(),
-                f.id,
-                i64::from(page - 1) * 20
-            ],
+            params![id.tenant, id.owner(), q, f.id, i64::from(page - 1) * 20],
             |r| {
                 Ok(Order {
                     id: r.get(0)?,
@@ -100,7 +115,7 @@ pub fn list_orders(app: &App, f: Filter) -> Response {
         .map_err(internal)?;
     let more = rows.len() > 20;
     rows.truncate(20);
-    Ok(Json(json!({"orders":rows,"more":more})))
+    Ok(Json(json!({"orders":rows,"more":more,"total":total})))
 }
 async fn list(State(app): State<App>, q: Result<Query<Filter>, QueryRejection>) -> Response {
     list_orders(&app, q.map_err(|_| error(StatusCode::BAD_REQUEST))?.0)

@@ -11,3 +11,4 @@
 - #5 依操作權限產生 Axum 訂單路由、查詢篩選、分頁與 TypeScript client。
 - #6 新增 Vue 訂單查詢、權限表單、內嵌首頁和 Chromium 瀏覽器測試。
 - #7 新增唯讀 PR 與 main 品質檢查，鎖定 Rust、Node 與依賴，驗證重複生成和瀏覽器操作。
+- #8 統一 API 與 Runtime 權限及租戶查詢範圍。

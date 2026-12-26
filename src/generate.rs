@@ -122,7 +122,7 @@ fn render(s: &Value) -> Result<Files> {
                 .any(|p| p == &format!("orders.{op}"))
         }) {
             if op == "list" {
-                client.push_str("export const list = (page:number,q:string) => request<{orders:Order[],more:boolean}>(`/orders?page=${page}&q=${encodeURIComponent(q)}`)\n");
+                client.push_str("export const list = (page:number,q:string) => request<{orders:Order[],more:boolean,total:number}>(`/orders?page=${page}&q=${encodeURIComponent(q)}`)\n");
             } else {
                 let args = if op == "delete" { "" } else { ",amount:number" };
                 let body = if op == "delete" { "" } else { ",amount" };

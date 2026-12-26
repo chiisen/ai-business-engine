@@ -72,3 +72,49 @@ async fn routes() {
     a.identity = None;
     assert_eq!(send(&a, "GET", "/orders", "").await, 403);
 }
+
+#[tokio::test]
+async fn scope() {
+    let mut a = app("sales");
+    if SPEC["roles"]["sales"]["scope"] != "owned" || SPEC["roles"]["manager"]["scope"] != "tenant" {
+        return;
+    }
+    let other = "00000000-0000-0000-0000-000000000002";
+    let foreign = "00000000-0000-0000-0000-000000000003";
+    {
+        let db = a.db.lock().unwrap();
+        db.execute("INSERT INTO tenants VALUES(?)", [foreign])
+            .unwrap();
+        for (key, tenant, user) in [(ID, ID, ID), (other, ID, other), (foreign, foreign, ID)] {
+            db.execute("INSERT INTO orders(id,tenant_id,owner_id,amount,status,created_at) VALUES(?,?,?,1,'pending','2026-01-01T00:00:00Z')",[key,tenant,user]).unwrap();
+        }
+    }
+    let count = |app: &App, id: Option<&str>| {
+        list_orders(
+            app,
+            Filter {
+                id: id.map(String::from),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .0["total"]
+            .clone()
+    };
+    assert_eq!(count(&a, None), 1);
+    assert_eq!(count(&a, Some(other)), 0);
+    assert_eq!(count(&a, Some(foreign)), 0);
+    assert!(a.runtime("checkout.simulate").is_err());
+    assert!(a.runtime("revenue.read").is_err());
+    assert_eq!(
+        send(&a, "GET", "/orders?role=manager&tenant=other", "").await,
+        400
+    );
+    a.identity.as_mut().unwrap().role = "manager".into();
+    assert_eq!(count(&a, None), 2);
+    assert_eq!(count(&a, Some(foreign)), 0);
+    a.identity.as_mut().unwrap().role = "undefined".into();
+    assert!(a.runtime("orders.list").is_err());
+    a.identity = None;
+    assert!(list_orders(&a, Filter::default()).is_err());
+}
