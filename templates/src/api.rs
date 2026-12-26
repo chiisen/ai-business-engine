@@ -139,7 +139,13 @@ fn write(
     Ok(Json(json!({"id":key})))
 }
 pub fn router(app: App) -> Router {
-    let mut router = Router::new();
+    let mut router = Router::new().route(
+        "/permissions",
+        get(|State(app): State<App>| async move {
+            let id = app.authorize("orders.list")?;
+            Ok::<_, Error>(Json(SPEC["roles"][&id.role]["allow"].clone()))
+        }),
+    );
     let enabled = |op: &str| {
         SPEC["roles"]
             .as_object()

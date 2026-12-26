@@ -11,3 +11,5 @@
 /.codegraph/
 /.projectmem/
 /templates/target/
+/templates/web/node_modules/
+/templates/web/dist/

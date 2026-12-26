@@ -53,3 +53,17 @@ assert_eq!(spec["spec_version"], "0.1");
 展示模板以 rusqlite 0.44 的 bundled SQLite 執行 STRICT 表、外鍵與交易式遷移。評估 SeaORM 2.0.4 的非同步實體映射和 SeaQuery 1.0.2 的跨庫查詢建構後，首版直接用 rusqlite 控制連線 PRAGMA 與 SQLite 特有約束。尚未驗證上述兩套件的跨庫行為。
 
 目前生成單一 orders 實體。新增欄位以可空欄位保留舊資料，刪除與改型別需先備份並人工審查。每次啟動按 user_version 套用缺少的遷移，拒絕較新版本資料庫。
+
+## 執行訂單頁面
+
+生成前請安裝 Node.js 26、npm 與 Rust。將 `generated/` 複製到獨立目錄，於其中執行以下指令。首次建置需要連線下載依賴。
+
+```sh
+cd web
+npm ci --ignore-scripts
+npm run build
+cd ..
+cargo run --locked
+```
+
+開啟終端機列出的本機網址。此版本使用記憶體 SQLite，展示規格的訂單列表僅供查詢。專案根目錄可用 `cargo build --locked` 後執行 `python3 tests/browser.py`，需要 Playwright Chromium 或以 CHROMIUM_PATH 指定瀏覽器。

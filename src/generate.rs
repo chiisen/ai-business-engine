@@ -70,6 +70,43 @@ fn render(s: &Value) -> Result<Files> {
         "src/checks.rs".into(),
         include_str!("../templates/src/checks.rs").into(),
     );
+    files.insert(
+        "src/main.rs".into(),
+        include_str!("../templates/src/main.rs").replace(
+            "payment_demo",
+            &s["project"].as_str().unwrap().replace('-', "_"),
+        ),
+    );
+    for (name, contents) in [
+        (
+            "web/package.json",
+            include_str!("../templates/web/package.json"),
+        ),
+        (
+            "web/package-lock.json",
+            include_str!("../templates/web/package-lock.json"),
+        ),
+        (
+            "web/tsconfig.json",
+            include_str!("../templates/web/tsconfig.json"),
+        ),
+        (
+            "web/vite.config.js",
+            include_str!("../templates/web/vite.config.js"),
+        ),
+        (
+            "web/index.html",
+            include_str!("../templates/web/index.html"),
+        ),
+        ("web/main.ts", include_str!("../templates/web/main.ts")),
+        ("web/style.css", include_str!("../templates/web/style.css")),
+    ] {
+        files.insert(name.into(), contents.into());
+    }
+    files.insert(
+        "web/browser.mjs".into(),
+        include_str!("../templates/web/browser.mjs").into(),
+    );
     let mut client = include_str!("../templates/client.ts").to_string();
     for (op, method) in [
         ("list", "GET"),
@@ -141,6 +178,20 @@ pub fn run(expected: Option<&str>) -> Result<Value> {
             let path = dir.join(name);
             fs::create_dir_all(path.parent().unwrap())?;
             fs::write(path, data)?;
+        }
+    }
+    for args in [
+        &["ci", "--ignore-scripts", "--no-audit", "--no-fund"][..],
+        &["run", "build"],
+    ] {
+        if !Command::new(if cfg!(windows) { "npm.cmd" } else { "npm" })
+            .args(args)
+            .current_dir(check.join("web"))
+            .output()?
+            .status
+            .success()
+        {
+            return Err("staged web build failed".into());
         }
     }
     if !Command::new("cargo")
