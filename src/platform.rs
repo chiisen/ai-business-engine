@@ -9,7 +9,7 @@ use std::{
     process::Command,
 };
 
-use super::{Result, generate, init_spec, read_at, save, validate};
+use super::{Result, generate, init_from_template, read_at, save, templates, validate};
 
 const MAX_BODY: usize = 65_536;
 const MAX_RECENT: usize = 10;
@@ -257,6 +257,10 @@ fn handle(
             let payload = state_json(db, default_root)?;
             json_reply(stream, "200 OK", &payload)?;
         }
+        ("GET", "/api/templates") => {
+            let list = templates::catalog()?;
+            json_reply(stream, "200 OK", &json!({ "templates": list }))?;
+        }
         ("POST", "/api/preferences") => {
             let value: Value = match serde_json::from_slice(&body) {
                 Ok(v) => v,
@@ -323,6 +327,19 @@ fn handle(
                     default_root.to_path_buf()
                 }
             };
+            let template_id = value["template"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("payment-demo");
+            if templates::find(template_id).is_err() {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "unknown template"}),
+                )?;
+                return Ok(());
+            }
             let target = parent.join(name);
             if target.try_exists()? || target.is_symlink() {
                 json_reply(
@@ -332,7 +349,7 @@ fn handle(
                 )?;
                 return Ok(());
             }
-            let spec = init_spec(&target, name)?;
+            let spec = init_from_template(&target, name, template_id)?;
             let version = spec["spec_version"].as_str().unwrap_or("0.1");
             record_project(db, name, &target, version)?;
             let payload = state_json(db, default_root)?;

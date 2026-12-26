@@ -1,6 +1,7 @@
 mod generate;
 mod platform;
 mod stdio;
+mod templates;
 use business_engine::{SCHEMA, parse, validate};
 use serde_json::{Value, json};
 use std::{env, fs, io::Write, path::Path};
@@ -31,8 +32,8 @@ fn save(root: &Path, v: &Value, new: bool) -> Result<()> {
     Ok(())
 }
 
-fn init_spec(root: &Path, name: &str) -> Result<Value> {
-    let mut spec = parse(include_str!("../examples/payment-demo.json"))?;
+fn init_from_template(root: &Path, name: &str, template_id: &str) -> Result<Value> {
+    let (_tpl, mut spec) = templates::find(template_id)?;
     spec["project"] = json!(name);
     validate(&spec)?;
     if !root.exists() {
@@ -43,6 +44,10 @@ fn init_spec(root: &Path, name: &str) -> Result<Value> {
     }
     save(root, &spec, true)?;
     Ok(spec)
+}
+
+fn init_spec(root: &Path, name: &str) -> Result<Value> {
+    init_from_template(root, name, "payment-demo")
 }
 
 fn init(root: &Path) -> Result<Value> {

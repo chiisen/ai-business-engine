@@ -65,8 +65,8 @@ ul.recent li:first-child{border-top:0}
 
   <nav id="main-nav" aria-label="主導覽">
     <button type="button" id="nav-home" aria-current="page">首頁</button>
+    <button type="button" id="nav-templates">範本庫</button>
     <button type="button" id="nav-settings">系統設定</button>
-    <span class="upcoming" aria-disabled="true"><span data-i18n="templates">範本庫</span><span class="badge" data-i18n="soon">尚未開放</span></span>
     <span class="upcoming" aria-disabled="true"><span data-i18n="studio">Studio</span><span class="badge" data-i18n="soon">尚未開放</span></span>
     <span class="upcoming" aria-disabled="true"><span data-i18n="aiChat">AI 對話</span><span class="badge" data-i18n="soon">尚未開放</span></span>
     <span class="upcoming" aria-disabled="true"><span data-i18n="database">資料庫</span><span class="badge" data-i18n="soon">尚未開放</span></span>
@@ -128,6 +128,31 @@ ul.recent li:first-child{border-top:0}
       </section>
     </div>
 
+    <div id="view-templates" hidden>
+      <section>
+        <h2 id="tpl-heading">範本庫</h2>
+        <label for="tpl-search" id="tpl-search-label">搜尋範本</label>
+        <input id="tpl-search" type="search" autocomplete="off" placeholder="金流 / payment">
+        <div id="tpl-status" class="status" role="status" aria-live="polite"></div>
+      </section>
+      <div id="tpl-empty" class="empty" hidden>找不到符合的範本。</div>
+      <div id="tpl-list" class="grid"></div>
+      <section id="tpl-preview" hidden>
+        <h2 id="tpl-preview-title"></h2>
+        <p id="tpl-preview-summary"></p>
+        <div id="tpl-preview-meta" class="hint"></div>
+        <ul id="tpl-preview-details" class="recent"></ul>
+        <form id="tpl-create-form" style="margin-top:12px">
+          <label for="tpl-project-name" id="tpl-name-label">新專案名稱</label>
+          <input id="tpl-project-name" required pattern="[a-z][a-z0-9_-]*" autocomplete="off" placeholder="my-template-app">
+          <div class="actions" style="margin-top:12px">
+            <button type="submit" class="primary" id="tpl-create-btn" style="margin-top:0">從範本建立專案</button>
+            <button type="button" class="secondary" id="tpl-cancel-btn">取消</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
     <div id="view-settings" hidden>
       <section class="settings">
         <h2 id="settings-heading">系統設定</h2>
@@ -159,6 +184,16 @@ const I18N = {
     homeTitle: '首頁儀表板',
     settings: '系統設定',
     templates: '範本庫',
+    tplSearchLabel: '搜尋範本',
+    tplEmpty: '找不到符合的範本。',
+    tplPreviewBtn: '預覽與建立',
+    tplCreateBtn: '從範本建立專案',
+    tplCancelBtn: '取消',
+    tplNameLabel: '新專案名稱',
+    tplMockNotice: '僅支援模擬交易與測試資料，禁止正式金流。',
+    tplEntitiesLabel: '資料實體：',
+    tplRolesLabel: '角色與權限：',
+    tplUnknown: '找不到指定的範本。',
     studio: 'Studio',
     aiChat: 'AI 對話',
     database: '資料庫',
@@ -211,6 +246,16 @@ const I18N = {
     homeTitle: 'Home Dashboard',
     settings: 'Settings',
     templates: 'Templates',
+    tplSearchLabel: 'Search templates',
+    tplEmpty: 'No matching templates found.',
+    tplPreviewBtn: 'Preview & create',
+    tplCreateBtn: 'Create from template',
+    tplCancelBtn: 'Cancel',
+    tplNameLabel: 'New project name',
+    tplMockNotice: 'Mock transactions and demo data only; live payments disabled.',
+    tplEntitiesLabel: 'Entities: ',
+    tplRolesLabel: 'Roles & permissions: ',
+    tplUnknown: 'Unknown template.',
     studio: 'Studio',
     aiChat: 'AI Chat',
     database: 'Database',
@@ -267,7 +312,9 @@ const state = {
   current_revision: null,
   dirty: false,
   recent_projects: [],
-  default_projects_dir: ''
+  default_projects_dir: '',
+  templates: [],
+  selected_template: null
 };
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const byId = id => document.getElementById(id);
@@ -290,6 +337,7 @@ function errorText(code) {
   if (code === 'invalid project name') return tr('invalidName');
   if (code === 'project directory already exists') return tr('exists');
   if (code === 'revision conflict') return tr('conflict');
+  if (code === 'unknown template') return tr('tplUnknown');
   if (code === 'project directory unavailable' || code === 'invalid or missing project.json' || code === 'parent directory unavailable') return tr('unavailable');
   return code || tr('loadFailed');
 }
@@ -303,13 +351,22 @@ function renderText() {
   byId('skip-link').textContent = tr('skip');
   byId('main-nav').setAttribute('aria-label', tr('navLabel'));
   byId('nav-home').textContent = tr('home');
+  byId('nav-templates').textContent = tr('templates');
   byId('nav-settings').textContent = tr('settings');
   document.querySelectorAll('[data-i18n]').forEach(el => {
     el.textContent = tr(el.dataset.i18n);
   });
-  const titleText = state.view === 'settings' ? tr('settings') : tr('homeTitle');
+  const titleText = state.view === 'settings'
+    ? tr('settings')
+    : state.view === 'templates' ? tr('templates') : tr('homeTitle');
   byId('page-title').textContent = titleText;
   document.title = titleText + ' · AI Business Engine';
+  byId('tpl-heading').textContent = tr('templates');
+  byId('tpl-search-label').textContent = tr('tplSearchLabel');
+  byId('tpl-empty').textContent = tr('tplEmpty');
+  byId('tpl-name-label').textContent = tr('tplNameLabel');
+  byId('tpl-create-btn').textContent = tr('tplCreateBtn');
+  byId('tpl-cancel-btn').textContent = tr('tplCancelBtn');
   byId('create-heading').textContent = tr('createHeading');
   byId('create-desc').textContent = tr('createDesc');
   byId('label-name').textContent = tr('nameLabel');
@@ -388,13 +445,76 @@ function renderProjects() {
   }
 }
 
+function renderTemplates() {
+  const q = byId('tpl-search').value.trim().toLowerCase();
+  const list = byId('tpl-list');
+  const empty = byId('tpl-empty');
+  list.textContent = '';
+  const items = state.templates.filter(tpl => {
+    if (!q) return true;
+    return [tpl.id, tpl.name_zh, tpl.name_en, tpl.summary_zh, tpl.summary_en]
+      .some(v => String(v || '').toLowerCase().includes(q));
+  });
+  empty.hidden = items.length > 0;
+  for (const tpl of items) {
+    const card = document.createElement('section');
+    const h = document.createElement('h2');
+    h.textContent = state.lang === 'en' ? tpl.name_en : tpl.name_zh;
+    const desc = document.createElement('p');
+    desc.textContent = state.lang === 'en' ? tpl.summary_en : tpl.summary_zh;
+    const meta = document.createElement('div');
+    meta.className = 'hint';
+    meta.textContent = tpl.id + ' · ' + tr('specVersion') + tpl.spec_version + ' · ' + tpl.currency;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'primary';
+    btn.textContent = tr('tplPreviewBtn');
+    btn.addEventListener('click', () => {
+      state.selected_template = tpl;
+      renderTemplatePreview();
+    });
+    card.append(h, desc, meta, btn);
+    list.append(card);
+  }
+  renderTemplatePreview();
+}
+
+function renderTemplatePreview() {
+  const panel = byId('tpl-preview');
+  const tpl = state.selected_template;
+  if (!tpl) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  byId('tpl-preview-title').textContent = state.lang === 'en' ? tpl.name_en : tpl.name_zh;
+  byId('tpl-preview-summary').textContent = state.lang === 'en' ? tpl.summary_en : tpl.summary_zh;
+  byId('tpl-preview-meta').textContent =
+    tpl.mode + ' · ' + tpl.timezone + ' · ' + tpl.currency +
+    (tpl.mock_only ? ' · ' + tr('tplMockNotice') : '');
+  const details = byId('tpl-preview-details');
+  details.textContent = '';
+  const entLi = document.createElement('li');
+  entLi.textContent = tr('tplEntitiesLabel') + (tpl.entities || []).map(e =>
+    e.id + '(' + Object.keys(e.fields || {}).join(', ') + ')'
+  ).join(' / ');
+  const roleLi = document.createElement('li');
+  roleLi.textContent = tr('tplRolesLabel') + (tpl.roles || []).map(r =>
+    r.id + '[' + r.scope + ']: ' + (r.allow || []).join(', ')
+  ).join(' | ');
+  details.append(entLi, roleLi);
+}
+
 function switchView(view, moveFocus = false) {
   state.view = view;
   byId('view-home').hidden = view !== 'home';
+  byId('view-templates').hidden = view !== 'templates';
   byId('view-settings').hidden = view !== 'settings';
   byId('nav-home').setAttribute('aria-current', view === 'home' ? 'page' : 'false');
+  byId('nav-templates').setAttribute('aria-current', view === 'templates' ? 'page' : 'false');
   byId('nav-settings').setAttribute('aria-current', view === 'settings' ? 'page' : 'false');
   renderText();
+  if (view === 'templates') renderTemplates();
   if (moveFocus) byId('page-title').focus();
 }
 
@@ -448,7 +568,49 @@ async function openProject(path) {
 }
 
 byId('nav-home').addEventListener('click', () => switchView('home', true));
+byId('nav-templates').addEventListener('click', async () => {
+  switchView('templates', true);
+  if (!state.templates.length) {
+    try {
+      const res = await fetch('/api/templates');
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      state.templates = Array.isArray(data.templates) ? data.templates : [];
+      renderTemplates();
+    } catch {
+      setStatus('tpl-status', tr('loadFailed'), true);
+    }
+  }
+});
 byId('nav-settings').addEventListener('click', () => switchView('settings', true));
+byId('tpl-search').addEventListener('input', renderTemplates);
+byId('tpl-cancel-btn').addEventListener('click', () => {
+  state.selected_template = null;
+  byId('tpl-project-name').value = '';
+  setStatus('tpl-status', '');
+  renderTemplatePreview();
+});
+byId('tpl-create-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!state.selected_template || !canLeaveCurrent()) return;
+  const name = byId('tpl-project-name').value.trim();
+  try {
+    const res = await apiPost('/api/projects/create', {name, template: state.selected_template.id});
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('tpl-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    byId('tpl-project-name').value = '';
+    state.selected_template = null;
+    setStatus('tpl-status', '');
+    applyPayload(data);
+    switchView('home', true);
+    setStatus('home-status', tr('created') + state.current_project.name);
+  } catch {
+    setStatus('tpl-status', tr('loadFailed'), true);
+  }
+});
 byId('theme-select').addEventListener('change', e => {
   state.theme = e.target.value;
   paintTheme();
@@ -458,6 +620,7 @@ byId('lang-select').addEventListener('change', e => {
   state.lang = e.target.value === 'en' ? 'en' : 'zh-TW';
   renderText();
   renderProjects();
+  renderTemplates();
   void savePref('language', state.lang);
 });
 byId('page-heading-input').addEventListener('input', () => {

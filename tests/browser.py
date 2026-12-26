@@ -140,6 +140,9 @@ with tempfile.TemporaryDirectory() as tmp:
                            cwd=Path('templates/web'),check=True)
             assert json.loads((root/'project.json').read_text())['pages'][0]['title']=='金流管理'
             assert json.loads((platform_home/'projects/shop-app/project.json').read_text())['pages'][0]['title']=='商店後台'
+            assert not (platform_home/'projects/cancelled-app').exists()
+            assert json.loads((platform_home/'projects/tpl-one/project.json').read_text())['pages'][0]['title']=='副本一'
+            assert json.loads((platform_home/'projects/tpl-two/project.json').read_text())['pages'][0]['title']=='金流管理'
         finally:
             plat.terminate()
     print('Platform dashboard passed',flush=True)
