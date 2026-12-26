@@ -26,3 +26,9 @@ SQLite STRICT 以 TEXT 保存 UUID 與 UTC，使用單一寫入者及有限鎖�
 - 每個程序每分鐘上限 60 次。僅記錄操作結果，啟動錯誤不印出連線參數。未做正式 IdP 或多節點部署驗收。
 
 使用專用測試叢集與 psycopg 3.3.11、PyJWT[crypto] 2.15.1、OpenSSL 執行 `python3 postgres/server_check.py 成品路徑`，測試僅建立暫時資料庫、帳號和憑證，需測試叢集管理權限。
+
+## Streamable HTTP 隔離驗證
+
+依 [MCP 2025-11-25 傳輸規格](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 驗證無狀態 JSON 回應模式。預設沒有 /mcp 路由。測試時需明訂 ABE_MCP_ORIGIN（單一 HTTPS 來源）與 ABE_MCP_ROLE，並限定 ABE_LISTEN 為回環位址。僅允許單一受信任主體使用租戶範圍的 get_revenue_report。規格角色、runtime_mcp.allow 和權杖都必須包含 revenue.read。每次重新核對 principals 與列級安全，請求不能指定身分或租戶。
+
+執行 postgres/server_check.py 驗證預設 404、TLS 握手、來源、權杖受眾、跨租戶拒絕、撤權和稽核。兩租戶各有 900 元，單一身分只取得 900 元。與 stdio 共用台北期間、整元新台幣和權限白名單。遠端測試限報表，不提供訂單、Builder、匯出或寫入。僅驗證 POST 與 JSON 回應，尚未驗證 SSE、權杖即時撤銷、跨節點限流與第三方客戶端互通。維持本機 stdio 為預設。
