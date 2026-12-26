@@ -1,0 +1,12 @@
+.projectmem/events.jsonl
+.projectmem/watch.pid
+.projectmem/watch.log
+.projectmem/structure.json
+
+# Rust
+/target/
+
+# Local agent state and indexes
+/.agent_task_state.md
+/.codegraph/
+/.projectmem/
