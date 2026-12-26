@@ -20,3 +20,4 @@ time{display:block;color:#516b78;font-size:.9rem}
 nav{justify-content:center;margin-top:24px}
 p{padding:48px 0;text-align:center}
 @media(max-width:650px){article>div{flex-basis:100%}article{justify-content:space-between}nav{gap:6px}button{padding:9px 10px}}
+.revenue{margin-bottom:24px}.revenue input{display:block;width:100%}.revenue h2{font-size:2rem;margin:0;overflow-wrap:anywhere}.revenue svg{width:100%;color:#00725e}

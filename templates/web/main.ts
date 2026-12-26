@@ -1,3 +1,4 @@
+import { Revenue } from "./revenue"
 import { createApp, h, ref } from 'vue'
 import { list, request, type Order } from './client'
 import './style.css'
@@ -45,6 +46,7 @@ createApp({
     }
     return ()=>[
       h('header',[h('small','BUSINESS ENGINE　 /　 DEMO'),h('h1','訂單管理')]),
+      permissions.value.includes("revenue.read")?h(Revenue):null,
       h('section',[
         h('form',{role:'search',onSubmit:(e:Event)=>{e.preventDefault(); applied=query.value.trim();void load(1)}},[
           h('input',{type:'search',placeholder:'搜尋訂單編號或狀態','aria-label':'搜尋訂單',value:query.value,onInput:(e:Event)=>query.value=(e.target as HTMLInputElement).value}),
