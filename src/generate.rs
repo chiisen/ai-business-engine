@@ -107,6 +107,10 @@ fn render(s: &Value) -> Result<Files> {
         "web/browser.mjs".into(),
         include_str!("../templates/web/browser.mjs").into(),
     );
+    files.insert(
+        "src/revenue.rs".into(),
+        include_str!("../templates/src/revenue.rs").into(),
+    );
     let mut client = include_str!("../templates/client.ts").to_string();
     for (op, method) in [
         ("list", "GET"),

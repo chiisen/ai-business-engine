@@ -96,6 +96,12 @@ pub fn generate(spec: &Value, old: &Files, files: &mut Files) -> Result<()> {
             }
         }
     }
+    if !paths
+        .iter()
+        .any(|p| files[p].contains("CREATE TABLE ledger("))
+    {
+        sql += include_str!("../templates/ledger.sql");
+    }
     if !sql.is_empty() {
         let name = format!("migrations/{:05}.sql", paths.len() + 1);
         files.insert(name.clone(), sql);

@@ -168,6 +168,9 @@ pub fn router(app: App) -> Router {
             .values()
             .any(|r| r["allow"].as_array().unwrap().iter().any(|v| v == op))
     };
+    if enabled("revenue.read") {
+        router = router.route("/revenue", get(super::revenue::get));
+    }
     if enabled("orders.list") {
         router = router.route("/orders", get(list));
     }

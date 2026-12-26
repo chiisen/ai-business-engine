@@ -1,5 +1,6 @@
 pub mod api;
 mod migrations;
+pub mod revenue;
 use rusqlite::{Connection, Result};
 use std::path::Path;
 pub const SPEC: &str = include_str!("../project.json");
@@ -39,4 +40,5 @@ mod tests {
         );
     }
 }
-#[cfg(test)] mod checks;
+#[cfg(test)]
+mod checks;

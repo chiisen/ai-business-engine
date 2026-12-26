@@ -118,3 +118,41 @@ async fn scope() {
     a.identity = None;
     assert!(list_orders(&a, Filter::default()).is_err());
 }
+
+#[test]
+fn month_boundary() {
+    use super::revenue::*;
+    let mut a = app("manager");
+    if a.authorize("revenue.read").is_err() {
+        return;
+    }
+    {
+        let db = a.db.lock().unwrap();
+        db.execute("INSERT INTO orders(id,tenant_id,owner_id,amount,status,created_at) VALUES(?1,?1,?1,1200,'paid','2026-01-01T00:00:00Z')",[ID]).unwrap();
+        for (key, kind, amount, currency, time) in [
+            ("a", "captured", 1200, "TWD", "2026-01-31T15:59:00Z"),
+            ("a", "captured", 1200, "TWD", "2026-01-31T15:59:00Z"),
+            ("b", "refunded", 300, "TWD", "2026-01-31T16:01:00Z"),
+            ("c", "captured", 10, "USD", "2026-01-31T15:59:00Z"),
+            ("d", "captured", 10, "TWD", "2026-02-01T16:00:00Z"),
+        ] {
+            db.execute(
+                "INSERT INTO ledger VALUES(?1,?1,?2,?3,?4,?5,?6) ON CONFLICT DO NOTHING",
+                rusqlite::params![ID, key, kind, amount, currency, time],
+            )
+            .unwrap();
+        }
+    }
+    let period = || Period {
+        start: "2026-01-31".into(),
+        end: "2026-02-02".into(),
+    };
+    let r = report(&a, period()).unwrap().0;
+    assert_eq!(r["net"], 900);
+    assert_eq!(r["days"][0]["net"], 1200);
+    assert_eq!(r["days"][1]["net"], -300);
+    a.db.lock().unwrap().execute("INSERT INTO ledger VALUES(?1,?1,'overflow','captured',9223372036854775807,'TWD','2026-01-31T15:59:00Z')",[ID]).unwrap();
+    assert!(report(&a, period()).is_err());
+    a.identity.as_mut().unwrap().role = "sales".into();
+    assert_eq!(report(&a, period()).unwrap_err().0, 403);
+}
