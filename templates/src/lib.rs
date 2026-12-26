@@ -1,5 +1,6 @@
 pub mod api;
 mod migrations;
+pub mod payment;
 pub mod revenue;
 use rusqlite::{Connection, Result};
 use std::path::Path;

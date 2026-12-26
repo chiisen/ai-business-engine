@@ -102,6 +102,12 @@ pub fn generate(spec: &Value, old: &Files, files: &mut Files) -> Result<()> {
     {
         sql += include_str!("../templates/ledger.sql");
     }
+    if !paths
+        .iter()
+        .any(|p| files[p].contains("CREATE TABLE attempts("))
+    {
+        sql += include_str!("../templates/attempts.sql");
+    }
     if !sql.is_empty() {
         let name = format!("migrations/{:05}.sql", paths.len() + 1);
         files.insert(name.clone(), sql);

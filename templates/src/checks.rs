@@ -156,3 +156,67 @@ fn month_boundary() {
     a.identity.as_mut().unwrap().role = "sales".into();
     assert_eq!(report(&a, period()).unwrap_err().0, 403);
 }
+
+fn checkout() -> App {
+    let a = app("manager");
+    a.db.lock().unwrap().execute("INSERT INTO orders(id,tenant_id,owner_id,amount,status,created_at) VALUES(?1,?1,?1,1200,'pending','2026-01-31T15:00:00Z')",[ID]).unwrap();
+    a
+}
+fn event(key: &str, outcome: &str) -> super::payment::Event {
+    super::payment::Event {
+        order: ID.into(),
+        key: key.into(),
+        event: key.into(),
+        amount: 1200,
+        currency: "TWD".into(),
+        outcome: outcome.into(),
+        time: "2026-01-31T15:59:00Z".into(),
+    }
+}
+#[test]
+fn payments() {
+    use super::payment::simulate;
+    let a = checkout();
+    if a.authorize("checkout.simulate").is_err() {
+        return;
+    }
+    let run = |e| simulate(&a, e);
+    run(event("first", "failed")).unwrap();
+    run(event("second", "unknown")).unwrap();
+    assert!(run(event("retry", "success")).is_err());
+    let mut e = event("second", "success");
+    e.event = "confirmed".into();
+    run(e.clone()).unwrap();
+    run(e.clone()).unwrap();
+    e.event = "late".into();
+    e.outcome = "failed".into();
+    assert_eq!(run(e.clone()).unwrap().0["state"], "success");
+    e.amount = 10;
+    assert!(run(e).is_err());
+    assert_eq!(
+        a.db.lock()
+            .unwrap()
+            .query_row("SELECT sum(amount) FROM ledger", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1200
+    );
+    let b = checkout();
+    b.db.lock()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER fail BEFORE INSERT ON ledger BEGIN SELECT RAISE(ABORT,'test'); END;",
+        )
+        .unwrap();
+    assert!(simulate(&b, event("fail", "success")).is_err());
+    let db = b.db.lock().unwrap();
+    assert_eq!(
+        db.query_row("SELECT status FROM orders", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "pending"
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM attempts", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}
