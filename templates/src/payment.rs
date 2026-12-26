@@ -17,7 +17,17 @@ pub struct Event {
 }
 
 pub fn simulate(app: &App, e: Event) -> Response {
-    let identity = app.authorize("checkout.simulate")?;
+    apply(app, e, false)
+}
+pub fn refund(app: &App, e: Event) -> Response {
+    apply(app, e, true)
+}
+fn apply(app: &App, e: Event, refund: bool) -> Response {
+    let identity = app.authorize(if refund {
+        "checkout.refund_mock"
+    } else {
+        "checkout.simulate"
+    })?;
     let bad = || error(StatusCode::CONFLICT);
     let sql = |_| error(StatusCode::INTERNAL_SERVER_ERROR);
     if e.amount <= 0
@@ -35,10 +45,10 @@ pub fn simulate(app: &App, e: Event) -> Response {
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql)?;
     let (amount,status):(i64,String)=tx.query_row("SELECT amount,status FROM orders WHERE id=?1 AND tenant_id=?2 AND (?3 IS NULL OR owner_id=?3) AND currency=?4 AND strftime('%Y-%m-%dT%H:%M:%SZ',?5,'+0 days')=?5",params![e.order,tenant,identity.owner(),e.currency,e.time],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|bad())?;
-    if e.amount != amount {
+    if e.amount != amount && (!refund || SPEC["payments"][0]["partial_refunds"] != true) {
         return Err(bad());
     }
-    let kind = "captured";
+    let kind = if refund { "refunded" } else { "captured" };
     let previous:Option<(String,String,i64,String,String)>=tx.query_row("SELECT order_id,kind,amount,currency,state FROM attempts WHERE tenant_id=? AND request_key=?",params![tenant,e.key],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(sql)?;
     let duplicate: Option<String> = tx
         .query_row(
@@ -62,6 +72,14 @@ pub fn simulate(app: &App, e: Event) -> Response {
         if duplicate.is_some() || state != "unknown" {
             return Ok(Json(json!({"state":state,"duplicate":true})));
         }
+    } else if refund {
+        if !matches!(status.as_str(), "paid" | "partially_refunded") {
+            return Err(bad());
+        }
+        let reserved:i64=tx.query_row("SELECT coalesce(sum(amount),0) FROM attempts WHERE tenant_id=? AND order_id=? AND kind='refunded' AND state IN ('success','unknown')",params![tenant,e.order],|r|r.get(0)).map_err(sql)?;
+        if e.amount > amount - reserved {
+            return Err(bad());
+        }
     } else if !matches!(status.as_str(), "pending" | "failed") {
         return Err(bad());
     }
@@ -71,7 +89,16 @@ pub fn simulate(app: &App, e: Event) -> Response {
         params![tenant, e.event, e.key],
     )
     .map_err(sql)?;
-    let next = if e.outcome == "success" {
+    let next = if refund {
+        let done:i64=tx.query_row("SELECT coalesce(sum(amount),0) FROM attempts WHERE tenant_id=? AND order_id=? AND kind='refunded' AND state='success'",params![tenant,e.order],|r|r.get(0)).map_err(sql)?;
+        if done == amount {
+            "refunded"
+        } else if done > 0 {
+            "partially_refunded"
+        } else {
+            "paid"
+        }
+    } else if e.outcome == "success" {
         "paid"
     } else {
         &e.outcome

@@ -220,3 +220,62 @@ fn payments() {
         0
     );
 }
+
+fn refund_event(key: &str, amount: i64, outcome: &str) -> super::payment::Event {
+    let mut e = event(key, outcome);
+    e.amount = amount;
+    e.time = "2026-01-31T16:01:00Z".into();
+    e
+}
+#[test]
+fn refunds() {
+    use super::payment::{refund, simulate};
+    let a = checkout();
+    if a.authorize("checkout.refund_mock").is_err()
+        || a.authorize("checkout.simulate").is_err()
+        || SPEC["payments"][0]["partial_refunds"] != true
+    {
+        return;
+    }
+    simulate(&a, event("pay", "success")).unwrap();
+    let part = refund_event("part", 300, "success");
+    refund(&a, part.clone()).unwrap();
+    refund(&a, part).unwrap();
+    assert!(refund(&a, refund_event("excess", 901, "success")).is_err());
+    let r = super::revenue::report(
+        &a,
+        super::revenue::Period {
+            start: "2026-01-31".into(),
+            end: "2026-02-02".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(r.0["net"], 900);
+    refund(&a, refund_event("hold", 600, "unknown")).unwrap();
+    assert!(refund(&a, refund_event("blocked", 600, "success")).is_err());
+    let mut failed = refund_event("hold", 600, "failed");
+    failed.event = "resolved".into();
+    refund(&a, failed).unwrap();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let workers = ["one", "two"].map(|key| {
+        let a = a.clone();
+        let b = barrier.clone();
+        std::thread::spawn(move || {
+            b.wait();
+            refund(&a, refund_event(key, 600, "success")).is_ok()
+        })
+    });
+    let results = workers.map(|w| w.join().unwrap());
+    assert_eq!(results.iter().filter(|ok| **ok).count(), 1);
+    assert_eq!(
+        a.db.lock()
+            .unwrap()
+            .query_row(
+                "SELECT sum(amount) FROM ledger WHERE kind='refunded'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        900
+    );
+}
