@@ -62,6 +62,38 @@ fn render(s: &Value) -> Result<Files> {
         "src/lib.rs".into(),
         include_str!("../templates/src/lib.rs").into(),
     );
+    files.insert(
+        "src/api.rs".into(),
+        include_str!("../templates/src/api.rs").into(),
+    );
+    files.insert(
+        "src/checks.rs".into(),
+        include_str!("../templates/src/checks.rs").into(),
+    );
+    let mut client = include_str!("../templates/client.ts").to_string();
+    for (op, method) in [
+        ("list", "GET"),
+        ("create", "POST"),
+        ("update", "PUT"),
+        ("delete", "DELETE"),
+    ] {
+        if s["roles"].as_object().unwrap().values().any(|r| {
+            r["allow"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p == &format!("orders.{op}"))
+        }) {
+            if op == "list" {
+                client.push_str("export const list = (page:number,q:string) => request<{orders:Order[],more:boolean}>(`/orders?page=${page}&q=${encodeURIComponent(q)}`)\n");
+            } else {
+                let args = if op == "delete" { "" } else { ",amount:number" };
+                let body = if op == "delete" { "" } else { ",amount" };
+                client.push_str(&format!("export const {op}Order = (id:string{args}) => request<{{id:string}}>(`/orders/${{encodeURIComponent(id)}}`,'{method}'{body})\n"));
+            }
+        }
+    }
+    files.insert("web/client.ts".into(), client);
     for (name, content) in [
         ("Cargo.toml", include_str!("../templates/Cargo.toml")),
         ("Cargo.lock", include_str!("../templates/Cargo.lock")),

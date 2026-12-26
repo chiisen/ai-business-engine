@@ -1,0 +1,8 @@
+export type Order = {id:string,amount:number,status:string,created_at:string,currency:string}
+export type ApiError = {error:number}
+export async function request<T>(url:string, method='GET', amount?:number):Promise<T>{
+  const response=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:amount===undefined?undefined:JSON.stringify({amount})})
+  const result=await response.json()
+  if(!response.ok) throw result as ApiError
+  return result
+}

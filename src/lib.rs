@@ -51,6 +51,11 @@ pub fn validate(s: &Value) -> Result<(), String> {
         reads.insert(format!("{id}.list"));
     }
     let mut actions = HashSet::new();
+    for id in entities.keys() {
+        for verb in ["create", "update", "delete"] {
+            actions.insert(format!("{id}.{verb}"));
+        }
+    }
     let mut ledgers = HashSet::new();
     for (i, p) in items(&s["payments"]).iter().enumerate() {
         let id = string(&p["id"]);

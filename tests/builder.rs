@@ -153,3 +153,21 @@ fn generate() {
         "manual"
     );
 }
+#[test]
+fn crud_spec() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    let mut spec = tool(root, "init_project", json!({}));
+    spec["roles"]["manager"]["allow"]
+        .as_array_mut()
+        .unwrap()
+        .extend(["create", "update", "delete"].map(|op| json!(format!("orders.{op}"))));
+    fs::write(root.join("project.json"), spec.to_string()).unwrap();
+    let diff = tool(root, "preview_diff", json!({}));
+    tool(root, "generate_code", json!({"revision":diff["revision"]}));
+    assert!(
+        fs::read_to_string(root.join("generated/web/client.ts"))
+            .unwrap()
+            .contains("deleteOrder")
+    );
+}

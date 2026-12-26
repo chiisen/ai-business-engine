@@ -1,3 +1,4 @@
+pub mod api;
 mod migrations;
 use rusqlite::{Connection, Result};
 use std::path::Path;
@@ -38,3 +39,4 @@ mod tests {
         );
     }
 }
+#[cfg(test)] mod checks;
