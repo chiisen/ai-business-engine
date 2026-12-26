@@ -1,0 +1,131 @@
+use super::{Result, read};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, fs, path::Path, process::Command};
+
+type Files = BTreeMap<String, String>;
+const OUT: &str = "generated";
+const MANIFEST: &str = ".manifest.json";
+fn hash(s: &str) -> String {
+    Sha256::digest(s.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn scan(dir: &Path, base: &Path, files: &mut Files) -> Result<()> {
+    for entry in dir.read_dir()? {
+        let e = entry?;
+        let p = e.path();
+        let kind = e.file_type()?;
+        if kind.is_dir() {
+            scan(&p, base, files)?
+        } else if kind.is_file() {
+            let name = p
+                .strip_prefix(base)?
+                .to_str()
+                .ok_or("invalid path")?
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            files.insert(name, fs::read_to_string(p)?);
+        } else {
+            return Err("links and special files forbidden".into());
+        }
+    }
+    Ok(())
+}
+fn existing() -> Result<Files> {
+    let root = Path::new(OUT);
+    let mut old = Files::new();
+    match root.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(old),
+        Ok(m) if m.is_dir() => scan(root, root, &mut old)?,
+        _ => return Err("invalid output directory".into()),
+    }
+    let manifest: Value = serde_json::from_str(&old.remove(MANIFEST).ok_or("unmanaged output")?)?;
+    let recorded = manifest["files"].as_object().ok_or("invalid manifest")?;
+    for (name, data) in &old {
+        if recorded.get(name) != Some(&json!(hash(data))) {
+            return Err(format!("generated file conflict: {name}").into());
+        }
+    }
+    if old.len() != recorded.len() {
+        return Err("missing generated file".into());
+    }
+    Ok(old)
+}
+fn render(s: &Value) -> Result<Files> {
+    let mut files = Files::new();
+    files.insert("project.json".into(), serde_json::to_string_pretty(s)?);
+    files.insert("src/lib.rs".into(),"pub const SPEC: &str = include_str!(\"../project.json\");\n#[test]\nfn embedded() { assert!(!SPEC.is_empty()); }\n".into());
+    files.insert(
+        "Cargo.toml".into(),
+        format!(
+            "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            s["project"].as_str().unwrap()
+        ),
+    );
+    Ok(files)
+}
+pub fn run(expected: Option<&str>) -> Result<Value> {
+    let spec = read()?;
+    let revision = hash(&spec.to_string());
+    if expected.is_some_and(|e| e != revision) {
+        return Err("stale specification".into());
+    }
+    let old = existing()?;
+    let mut files = render(&spec)?;
+    for (name, content) in &old {
+        if name.starts_with("migrations/") {
+            files.insert(name.clone(), content.clone());
+        }
+    }
+    let added: Vec<_> = files.keys().filter(|k| !old.contains_key(*k)).collect();
+    let removed: Vec<_> = old.keys().filter(|k| !files.contains_key(*k)).collect();
+    let changed: Vec<_> = files
+        .keys()
+        .filter(|k| old.contains_key(*k) && old[*k] != files[*k])
+        .collect();
+    let diff = json!({"revision":revision,"added":added,"removed":removed,"changed":changed});
+    if expected.is_none() || old == files {
+        return Ok(diff);
+    }
+    let hashes: Files = files.iter().map(|(k, v)| (k.clone(), hash(v))).collect();
+    files.insert(
+        MANIFEST.into(),
+        json!({"revision":revision,"template":env!("CARGO_PKG_VERSION"),"files":hashes})
+            .to_string(),
+    );
+    let temp = tempfile::tempdir_in(".")?;
+    let stage = temp.path().join("next");
+    let check = temp.path().join("check");
+    for dir in [&stage, &check] {
+        for (name, data) in &files {
+            let path = dir.join(name);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, data)?;
+        }
+    }
+    if !Command::new("cargo")
+        .args(["test", "--quiet"])
+        .current_dir(check)
+        .output()?
+        .status
+        .success()
+    {
+        return Err("staged cargo test failed".into());
+    }
+    if read()? != spec || existing()? != old {
+        return Err("project changed during build".into());
+    }
+    let backup = temp.path().join("previous");
+    if !old.is_empty() {
+        fs::rename(OUT, &backup)?;
+    }
+    if let Err(e) = fs::rename(&stage, OUT) {
+        if !old.is_empty() && fs::rename(&backup, OUT).is_err() {
+            return Err(format!("restore previous from {:?}", temp.keep()).into());
+        }
+        return Err(e.into());
+    }
+    Ok(diff)
+}

@@ -112,3 +112,44 @@ fn no_symlink() {
         true
     );
 }
+
+fn tool(root: &Path, name: &str, args: Value) -> Value {
+    let reply = &session(root, vec![(name, args)])[0];
+    assert_eq!(reply["isError"], false, "{reply}");
+    serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+#[test]
+fn generate() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    tool(root, "init_project", json!({}));
+    fs::write(root.join("custom.rs"), "manual").unwrap();
+    let diff = tool(root, "preview_diff", json!({}));
+    assert!(!root.join("generated").exists());
+    let args = json!({"revision":diff["revision"]});
+    assert_eq!(tool(root, "generate_code", args.clone()), diff);
+    for key in ["added", "removed", "changed"] {
+        assert_eq!(tool(root, "generate_code", args.clone())[key], json!([]));
+    }
+    for bad in [
+        json!({"revision":"old"}),
+        json!({"revision":diff["revision"],"template":"other"}),
+        json!({"revision":diff["revision"],"path":"../"}),
+    ] {
+        assert_eq!(
+            session(root, vec![("generate_code", bad)])[0]["isError"],
+            true
+        );
+    }
+    let file = root.join("generated/src/lib.rs");
+    fs::write(&file, "manual edit").unwrap();
+    assert_eq!(
+        session(root, vec![("generate_code", args)])[0]["isError"],
+        true
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), "manual edit");
+    assert_eq!(
+        fs::read_to_string(root.join("custom.rs")).unwrap(),
+        "manual"
+    );
+}

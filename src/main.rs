@@ -1,3 +1,4 @@
+mod generate;
 use business_engine::{SCHEMA, parse, validate};
 use serde_json::{Value, json};
 use std::{
@@ -49,6 +50,8 @@ fn read() -> Result<Value> {
 fn tools() -> Vec<Value> {
     let mut list = vec![];
     for (name, description) in [
+        ("preview_diff", "Preview generated file changes"),
+        ("generate_code", "Apply reviewed revision"),
         ("init_project", "Initialize an empty working directory"),
         ("get_summary", "Read current project specification"),
         ("list_blocks", "List supported blocks"),
@@ -60,6 +63,9 @@ fn tools() -> Vec<Value> {
         ),
     ] {
         let input = match name {
+            "generate_code" => {
+                json!({"type":"object","properties":{"revision":{"type":"string"}},"required":["revision"],"additionalProperties":false})
+            }
             "apply_changes" => {
                 json!({"type":"object","properties":{"dry_run":{"type":"boolean"},"changes":{"type":"array","minItems":1,"items":{"type":"object","properties":{"path":{"type":"string","pattern":"^/"},"value":{}},"required":["path","value"],"additionalProperties":false}}},"required":["changes"],"additionalProperties":false})
             }
@@ -81,6 +87,8 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         return Err("invalid arguments".into());
     }
     match name {
+        "preview_diff" => generate::run(None),
+        "generate_code" => generate::run(args["revision"].as_str()),
         "init_project" => init(Path::new(".")),
         "get_summary" => read(),
         "get_schema" => Ok(serde_json::from_str(SCHEMA)?),

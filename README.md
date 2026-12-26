@@ -45,3 +45,5 @@ assert_eq!(spec["spec_version"], "0.1");
 ```json
 {"changes":[{"path":"/seed/orders","value":500}]}
 ```
+
+`preview_diff` 回傳新增、移除、異動清單及 `revision`。將該值傳給 `generate_code`，通過暫存測試後才替換 `generated/`。此目錄由引擎管理，手寫檔案請放在目錄外。若有衝突請先備份並移出手改內容，還原原始生成檔後再試。只在可信任的工作目錄啟動建置，Cargo 可能讀取上層的工具鏈設定。
