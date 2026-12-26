@@ -42,5 +42,6 @@ mod tests {
         );
     }
 }
+pub mod analytics;
 #[cfg(test)]
 mod checks;

@@ -105,3 +105,5 @@ Windows ARM64 需先驗證原生 Rust、Node 和瀏覽器工具鏈。macOS x64 �
 在展示專案目錄執行 `business-engine studio`，以拖拉或上移、下移調整首頁積木。統計卡片與趨勢圖可選擇實收、退款或淨收款。預覽使用隔離的種子資料與相同 Vue 元件。儲存僅更新規格，不覆寫生成成品。偵測到其他工具已儲存的版本時會拒絕寫入，請重新啟動編輯器讀取最新版本。測試時以 `node templates/web/studio-check.mjs 預覽網址` 驗證拖拉、綁定與版本衝突，僅在拋棄式專案執行此測試。
 
 Builder 維護工具可用 `find_references` 搭配 `target`（如 orders.amount）查詢引用位置，或用 `diagnose` 傳入候選 `spec` 查看第一個錯誤與修正建議。每次寫入前保留一份 .undo.json。`undo` 會驗證版本並預覽還原後的差異，不改資料庫。無參數的 `build_release` 僅建置本機 release，不發布。
+
+在 `runtime_mcp.tools` 明列進階工具才會開放。get_order 使用訂單範圍並遮罩識別碼。get_dashboard、compare_periods、get_payment_statistics、list_failed_payments、get_reconciliation_report 使用報表範圍，基期零時成長率為 null。對帳僅核對指定期間的本機模擬帳務與交易嘗試，沒有供應商查單。export_report 還需獨立匯出授權，傳入 period 與 format，回傳檔案位元組。

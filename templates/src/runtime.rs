@@ -1,4 +1,5 @@
 use payment_demo::{
+    analytics,
     api::{App, list_orders},
     revenue::report,
 };
@@ -14,6 +15,7 @@ pub fn serve(app: &App) -> Result<()> {
         if app.runtime("revenue.read").is_ok() {
             tools.push(json!({"name":"get_revenue_report","inputSchema":{"type":"object","properties":{"start":{"type":"string"},"end":{"type":"string"}},"required":["start","end"],"additionalProperties":false}}))
         }
+        tools.extend(analytics::tools(app));
         tools
     };
     super::stdio::serve("payment-demo", tools, |name, args| {
@@ -29,7 +31,7 @@ pub fn serve(app: &App) -> Result<()> {
                 app,
                 serde_json::from_value(args.clone()).map_err(|_| "invalid period")?,
             ),
-            _ => return Err("forbidden".into()),
+            _ => return analytics::call(app, name, args).map_err(|_| "query rejected".into()),
         };
         Ok(result.map_err(|_| "query failed")?.0)
     })

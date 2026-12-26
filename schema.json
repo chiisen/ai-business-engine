@@ -311,6 +311,21 @@
             "$ref": "#/$defs/reference"
           },
           "uniqueItems": true
+        },
+        "tools": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "get_order",
+              "get_dashboard",
+              "compare_periods",
+              "get_payment_statistics",
+              "list_failed_payments",
+              "get_reconciliation_report",
+              "export_report"
+            ]
+          }
         }
       },
       "additionalProperties": false

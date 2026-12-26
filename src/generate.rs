@@ -156,6 +156,10 @@ fn render(s: &Value) -> Result<Files> {
         "web/studio.ts".into(),
         "export const editor=()=>null\n".into(),
     );
+    files.insert(
+        "src/analytics.rs".into(),
+        include_str!("../templates/src/analytics.rs").into(),
+    );
     let mut client = include_str!("../templates/client.ts").to_string();
     for (op, method) in [
         ("list", "GET"),

@@ -291,3 +291,37 @@ fn export_denied() {
         assert_eq!(super::export::file(&a, "xlsx", period).unwrap_err().0, 403);
     }
 }
+
+#[test]
+fn optional_queries() {
+    use super::analytics::{call, tools};
+    use serde_json::json;
+    let a = checkout();
+    if SPEC["runtime_mcp"].get("tools").is_none() {
+        assert!(tools(&a).is_empty());
+        return;
+    }
+    if !tools(&a).iter().any(|t| t["name"] == "compare_periods") {
+        return;
+    }
+    let p = json!({"start":"2026-01-31","end":"2026-02-02"});
+    let comparison = call(&a, "compare_periods", &json!({"current":p,"previous":p})).unwrap();
+    assert!(comparison["growth"].is_null());
+    if tools(&a).iter().any(|t| t["name"] == "get_order") {
+        assert_eq!(
+            call(&a, "get_order", &json!({"id":ID})).unwrap()["id"],
+            "****0001"
+        );
+    }
+    if a.authorize("revenue.export").is_err() {
+        assert!(call(&a, "export_report", &json!({"format":"csv","period":p})).is_err())
+    }
+    assert!(
+        call(
+            &a,
+            "get_reconciliation_report",
+            &json!({"start":"2026-01-01","end":"2026-02-01","tenant":"other"})
+        )
+        .is_err()
+    );
+}
