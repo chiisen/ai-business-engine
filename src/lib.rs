@@ -75,7 +75,12 @@ pub fn validate(s: &Value) -> Result<(), String> {
             return Err(format!("/entities/{index}/fields/{field}: expected money"));
         }
         ledgers.insert(format!("{id}.ledger"));
-        actions.extend([format!("{id}.simulate"), format!("{id}.refund_mock")]);
+        actions.extend([
+            format!("{id}.simulate"),
+            format!("{id}.refund_mock"),
+            format!("{id}.request_refund"),
+            format!("{id}.review"),
+        ]);
     }
     let mut metrics = HashMap::new();
     for (i, r) in items(&s["reports"]).iter().enumerate() {

@@ -160,6 +160,10 @@ fn render(s: &Value) -> Result<Files> {
         "src/analytics.rs".into(),
         include_str!("../templates/src/analytics.rs").into(),
     );
+    files.insert(
+        "src/approval.rs".into(),
+        include_str!("../templates/src/approval.rs").into(),
+    );
     let mut client = include_str!("../templates/client.ts").to_string();
     for (op, method) in [
         ("list", "GET"),

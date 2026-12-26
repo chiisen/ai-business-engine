@@ -325,3 +325,56 @@ fn optional_queries() {
         .is_err()
     );
 }
+
+#[test]
+fn approval() {
+    use super::{analytics::call, approval::review};
+    use serde_json::json;
+    let a = checkout();
+    if a.authorize("checkout.request_refund").is_err() {
+        return;
+    }
+    super::payment::simulate(&a, event("charge", "success")).unwrap();
+    let mut reviewer = a.clone();
+    reviewer.identity.as_mut().unwrap().role = "reviewer".into();
+    let ask = |key: &str| {
+        call(
+            &a,
+            "request_refund",
+            &json!({"order":ID,"amount":300,"request_key":key,"currency":"TWD"}),
+        )
+        .unwrap()
+    };
+    ask("a");
+    ask("a");
+    assert!(review(&reviewer, "a", true).is_err());
+    assert!(call(&a, "approve", &json!({})).is_err());
+    reviewer.identity.as_mut().unwrap().user = "other".into();
+    assert_eq!(review(&reviewer, "a", true).unwrap(), "approved");
+    ask("b");
+    assert_eq!(review(&reviewer, "b", false).unwrap(), "rejected");
+    {
+        let db = a.db.lock().unwrap();
+        assert!(
+            db.execute(
+                "UPDATE refund_requests SET amount=600 WHERE request_key='a'",
+                []
+            )
+            .is_err()
+        );
+        db.execute("INSERT INTO refund_requests VALUES(?,'c','charge',300,'TWD','original',NULL,0,'pending')",[ID]).unwrap();
+    }
+    assert_eq!(review(&reviewer, "c", true).unwrap(), "expired");
+    let db = a.db.lock().unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM refund_audit", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        6
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM ledger", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+}

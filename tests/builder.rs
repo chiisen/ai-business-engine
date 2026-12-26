@@ -158,6 +158,11 @@ fn crud_spec() {
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
     let mut spec = tool(root, "init_project", json!({}));
+    spec["roles"]["reviewer"] = json!({"scope":"tenant","allow":["checkout.review"]});
+    spec["roles"]["manager"]["allow"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("checkout.request_refund"));
     spec["runtime_mcp"]["tools"] = json!([
         "get_order",
         "get_dashboard",
@@ -165,6 +170,7 @@ fn crud_spec() {
         "get_payment_statistics",
         "list_failed_payments",
         "get_reconciliation_report",
+        "request_refund",
         "export_report"
     ]);
     spec["roles"]["manager"]["allow"]

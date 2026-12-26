@@ -68,7 +68,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
+    let review = matches!(args.as_slice(),[cmd,_] if cmd=="review");
     let mcp = match args.as_slice() {
+        _ if review => false,
         [cmd, op]
             if cmd == "demo" && matches!(op.as_str(), "--backup" | "--restore" | "--reset") =>
         {
@@ -79,7 +81,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         [s] if s == "mcp" => true,
         _ => return Err("unsupported mode".into()),
     };
-    let role = if standalone {
+    let role = if review {
+        "reviewer".into()
+    } else if standalone {
         "sales".into()
     } else {
         match std::env::var("DEMO_ROLE") {
@@ -117,7 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("not a demo database".into());
         }
     }
-    if args.len() == 2 && !path.exists() {
+    if !review && args.len() == 2 && !path.exists() {
         return Err("no existing demo database".into());
     }
     let lock = std::fs::File::options()
@@ -127,7 +131,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .truncate(false)
         .open(dir.join("demo.lock"))?;
     {
-        if args.len() == 2 {
+        if !review && args.len() == 2 {
             lock.try_lock()?
         } else {
             lock.try_lock_shared()?
@@ -138,7 +142,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !standalone {
         seed::seed(&mut db, &payment_demo::api::SPEC["seed"])?;
     }
-    if args.len() == 2 {
+    if !review && args.len() == 2 {
         return storage::maintain(&mut db, &path, &args[1]);
     }
     let session: String = db.query_row("SELECT lower(hex(randomblob(32)))", [], |r| r.get(0))?;
@@ -151,6 +155,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             user: id.into(),
         }),
     };
+    if review {
+        use std::io::IsTerminal;
+        if !std::io::stdin().is_terminal() {
+            return Err("interactive review required".into());
+        }
+        let mut reviewer = app;
+        reviewer.identity.as_mut().unwrap().user = "00000000-0000-0000-0000-000000000003".into();
+        reviewer
+            .authorize("checkout.review")
+            .map_err(|_| "forbidden")?;
+        let (transaction,amount,currency,expires):(String,i64,String,i64)=reviewer.db.lock().unwrap().query_row("SELECT transaction_id,amount,currency,expires FROM refund_requests WHERE tenant_id=? AND request_key=? AND status='pending'",[id,&args[1]],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+        eprintln!(
+            "模擬交易 {transaction:?}，退款 {amount} {currency:?}，期限 {expires}。請輸入 APPROVE 或 REJECT"
+        );
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        let approve = match answer.trim() {
+            "APPROVE" => true,
+            "REJECT" => false,
+            _ => return Err("cancelled".into()),
+        };
+        println!(
+            "{}",
+            payment_demo::approval::review(&reviewer, &args[1], approve)?
+        );
+        return Ok(());
+    }
     if mcp {
         return runtime::serve(&app);
     }

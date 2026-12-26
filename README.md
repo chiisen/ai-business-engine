@@ -107,3 +107,9 @@ Windows ARM64 需先驗證原生 Rust、Node 和瀏覽器工具鏈。macOS x64 �
 Builder 維護工具可用 `find_references` 搭配 `target`（如 orders.amount）查詢引用位置，或用 `diagnose` 傳入候選 `spec` 查看第一個錯誤與修正建議。每次寫入前保留一份 .undo.json。`undo` 會驗證版本並預覽還原後的差異，不改資料庫。無參數的 `build_release` 僅建置本機 release，不發布。
 
 在 `runtime_mcp.tools` 明列進階工具才會開放。get_order 使用訂單範圍並遮罩識別碼。get_dashboard、compare_periods、get_payment_statistics、list_failed_payments、get_reconciliation_report 使用報表範圍，基期零時成長率為 null。對帳僅核對指定期間的本機模擬帳務與交易嘗試，沒有供應商查單。export_report 還需獨立匯出授權，傳入 period 與 format，回傳檔案位元組。
+
+## 模擬退款申請
+
+將 request_refund 加入 runtime_mcp.tools，授予申請角色 orders.list 與 checkout.request_refund，另設 reviewer 角色授予 checkout.review。以 order、request_key、amount 和 currency 建立申請。金額、交易和幣別不能原地修改，需另送新單。申請 15 分鐘有效。Runtime 不提供核准或執行工具。
+
+在獨立互動終端執行 `payment-demo review 申請編號`，核對交易與金額後輸入 APPROVE 或 REJECT。此入口只變更申請與稽核狀態，不自動執行退款。展示角色以本機程序模擬，無法作為正式人員身分證明。

@@ -43,5 +43,6 @@ mod tests {
     }
 }
 pub mod analytics;
+pub mod approval;
 #[cfg(test)]
 mod checks;

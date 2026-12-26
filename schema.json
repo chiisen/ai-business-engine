@@ -323,7 +323,8 @@
               "get_payment_statistics",
               "list_failed_payments",
               "get_reconciliation_report",
-              "export_report"
+              "export_report",
+              "request_refund"
             ]
           }
         }

@@ -12,17 +12,23 @@ pub fn tools(app: &App) -> Vec<Value> {
         return list;
     };
     for name in enabled.iter().filter_map(Value::as_str) {
-        let base = if name == "get_order" {
+        let base = if matches!(name, "get_order" | "request_refund") {
             "orders.list"
         } else {
             "revenue.read"
         };
         let Ok(id) = app.runtime(base) else { continue };
+        if name == "request_refund" && !id.allows("checkout.request_refund") {
+            continue;
+        }
         if name == "export_report" && !id.allows("revenue.export") {
             continue;
         }
         let period = json!({"type":"object","properties":{"start":{"type":"string"},"end":{"type":"string"}},"required":["start","end"],"additionalProperties":false});
         let input = match name {
+            "request_refund" => {
+                json!({"type":"object","properties":{"order":{"type":"string"},"request_key":{"type":"string"},"amount":{"type":"integer","minimum":1},"currency":{"const":"TWD"}},"required":["order","request_key","amount","currency"],"additionalProperties":false})
+            }
             "get_order" => {
                 json!({"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false})
             }
@@ -60,6 +66,7 @@ pub fn call(app: &App, name: &str, args: &Value) -> Result<Value> {
     let denied = |_| "query rejected";
     let summary = |v: &Value| -> Result<Value> { Ok(report(app, period(v)?).map_err(denied)?.0) };
     match name {
+        "request_refund" => super::approval::request(app, args),
         "get_order" => {
             let key = args["id"].as_str().ok_or("missing order")?;
             let mut order = list_orders(
