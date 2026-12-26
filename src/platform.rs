@@ -463,6 +463,44 @@ fn handle(
             let payload = state_json(db, default_root)?;
             json_reply(stream, "200 OK", &payload)?;
         }
+        ("POST", "/api/projects/studio") => {
+            let current: Value = match get_state(db, "current_project")?
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+            {
+                Some(v) => v,
+                None => {
+                    json_reply(
+                        stream,
+                        "400 Bad Request",
+                        &json!({"error": "no current project"}),
+                    )?;
+                    return Ok(());
+                }
+            };
+            let dir = PathBuf::from(current["path"].as_str().unwrap_or(""));
+            if has_parent_traversal(&dir) || !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "project directory unavailable"}),
+                )?;
+                return Ok(());
+            }
+            let spec = read_at(&dir)?;
+            if spec["payments"].as_array().is_none_or(Vec::is_empty) {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "studio preview requires payment project"}),
+                )?;
+                return Ok(());
+            }
+            let exe = std::env::current_exe()?;
+            let mut cmd = Command::new(exe);
+            cmd.arg("studio").current_dir(&dir);
+            cmd.spawn()?;
+            json_reply(stream, "202 Accepted", &json!({"launched": true}))?;
+        }
         _ => {
             json_reply(stream, "404 Not Found", &json!({"error": "not found"}))?;
         }

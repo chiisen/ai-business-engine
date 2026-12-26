@@ -21,8 +21,8 @@ try {
   await page.locator('html[lang=zh-TW]').waitFor({state: 'attached'})
   await page.getByText('尚未開啟專案').waitFor()
   await page.getByText('尚未建立或開啟任何專案').waitFor()
-  assert.equal(await page.locator('nav button').count(), 3)
-  assert.equal(await page.locator('nav .upcoming[aria-disabled="true"]').count(), 5)
+  assert.equal(await page.locator('nav button').count(), 4)
+  assert.equal(await page.locator('nav .upcoming[aria-disabled="true"]').count(), 4)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 
   // Keyboard navigation to settings and back home
@@ -125,6 +125,26 @@ try {
   await page.getByText('已建立並開啟專案：tpl-two').waitFor()
   assert.equal(await page.getByLabel('首頁標題（project.json）').inputValue(), '金流管理')
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+
+  // Studio: reorder, binding change, live diff, cancel, save, reload
+  await page.getByRole('button', {name: 'Studio'}).click()
+  await page.getByRole('heading', {level: 1, name: 'Studio'}).waitFor()
+  const blockRows = page.locator('#studio-blocks li')
+  await blockRows.nth(1).getByRole('button', {name: '下移'}).click()
+  assert.ok((await blockRows.nth(1).innerText()).includes('每日趨勢'))
+  await page.locator('#studio-diff').filter({hasText: 'line_chart'}).waitFor()
+  await page.getByRole('button', {name: '取消變更'}).click()
+  await page.getByText('已還原未儲存的積木變更。').waitFor()
+  assert.ok((await blockRows.nth(1).innerText()).includes('統計卡片'))
+  await blockRows.nth(1).getByRole('button', {name: '下移'}).click()
+  await blockRows.nth(1).getByRole('combobox').selectOption('revenue.captured')
+  await page.getByRole('button', {name: '儲存規格'}).click()
+  await page.getByText('已儲存規格。').waitFor()
+  await page.reload()
+  await page.getByRole('button', {name: 'Studio'}).click()
+  assert.ok((await blockRows.nth(1).innerText()).includes('每日趨勢'))
+  assert.equal(await blockRows.nth(1).getByRole('combobox').inputValue(), 'revenue.captured')
+  await page.getByRole('button', {name: '首頁'}).click()
 
   // Close current project returns indicator to empty while keeping recent list
   await page.getByRole('button', {name: '關閉目前專案'}).click()

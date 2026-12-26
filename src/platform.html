@@ -66,8 +66,8 @@ ul.recent li:first-child{border-top:0}
   <nav id="main-nav" aria-label="主導覽">
     <button type="button" id="nav-home" aria-current="page">首頁</button>
     <button type="button" id="nav-templates">範本庫</button>
+    <button type="button" id="nav-studio">Studio</button>
     <button type="button" id="nav-settings">系統設定</button>
-    <span class="upcoming" aria-disabled="true"><span data-i18n="studio">Studio</span><span class="badge" data-i18n="soon">尚未開放</span></span>
     <span class="upcoming" aria-disabled="true"><span data-i18n="aiChat">AI 對話</span><span class="badge" data-i18n="soon">尚未開放</span></span>
     <span class="upcoming" aria-disabled="true"><span data-i18n="database">資料庫</span><span class="badge" data-i18n="soon">尚未開放</span></span>
     <span class="upcoming" aria-disabled="true"><span data-i18n="permissions">權限</span><span class="badge" data-i18n="soon">尚未開放</span></span>
@@ -153,6 +153,36 @@ ul.recent li:first-child{border-top:0}
       </section>
     </div>
 
+    <div id="view-studio" hidden>
+      <section id="studio-empty" hidden>
+        <p id="studio-empty-text">請先開啟專案，即可使用 Studio 編輯頁面積木。</p>
+      </section>
+      <div id="studio-workspace" hidden>
+        <section>
+          <div class="actions" style="justify-content:space-between">
+            <h2 id="studio-blocks-heading">頁面積木</h2>
+            <button type="button" class="secondary" id="studio-launch-btn">啟動獨立預覽</button>
+          </div>
+          <ul id="studio-blocks" class="recent"></ul>
+          <div class="actions" style="margin-top:12px">
+            <button type="button" class="primary" id="studio-save-btn" style="margin-top:0">儲存規格</button>
+            <button type="button" class="secondary" id="studio-cancel-btn">取消變更</button>
+          </div>
+          <div id="studio-status" class="status" role="status" aria-live="polite"></div>
+        </section>
+        <div class="grid">
+          <section>
+            <h2 id="studio-diff-heading">規格差異預覽</h2>
+            <pre id="studio-diff" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;margin:0"></pre>
+          </section>
+          <section>
+            <h2 id="studio-preview-heading">隔離資料預覽（模擬）</h2>
+            <div id="studio-preview"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+
     <div id="view-settings" hidden>
       <section class="settings">
         <h2 id="settings-heading">系統設定</h2>
@@ -195,6 +225,24 @@ const I18N = {
     tplRolesLabel: '角色與權限：',
     tplUnknown: '找不到指定的範本。',
     studio: 'Studio',
+    studioEmpty: '請先開啟專案，即可使用 Studio 編輯頁面積木。',
+    studioBlocks: '頁面積木',
+    studioLaunch: '啟動獨立預覽',
+    studioLaunched: '已啟動隔離 Studio 預覽程序。',
+    studioCancel: '取消變更',
+    studioDiff: '規格差異預覽',
+    studioNoDiff: '目前無未儲存變更。',
+    studioPreview: '隔離資料預覽（模擬）',
+    moveUp: '上移',
+    moveDown: '下移',
+    blk_date_range: '日期範圍',
+    blk_stat_card: '統計卡片',
+    blk_line_chart: '每日趨勢',
+    blk_data_table: '資料列表',
+    metric_net: '淨收款',
+    metric_captured: '實收',
+    metric_refunded: '退款',
+    studioCancelled: '已還原未儲存的積木變更。',
     aiChat: 'AI 對話',
     database: '資料庫',
     permissions: '權限',
@@ -257,6 +305,24 @@ const I18N = {
     tplRolesLabel: 'Roles & permissions: ',
     tplUnknown: 'Unknown template.',
     studio: 'Studio',
+    studioEmpty: 'Open a project first to edit its page blocks in Studio.',
+    studioBlocks: 'Page blocks',
+    studioLaunch: 'Launch isolated preview',
+    studioLaunched: 'Launched isolated Studio preview process.',
+    studioCancel: 'Cancel changes',
+    studioDiff: 'Specification diff preview',
+    studioNoDiff: 'No unsaved changes.',
+    studioPreview: 'Isolated data preview (mock)',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+    blk_date_range: 'Date range',
+    blk_stat_card: 'Summary card',
+    blk_line_chart: 'Daily trend',
+    blk_data_table: 'Data table',
+    metric_net: 'Net receipts',
+    metric_captured: 'Captured',
+    metric_refunded: 'Refunded',
+    studioCancelled: 'Reverted unsaved block changes.',
     aiChat: 'AI Chat',
     database: 'Database',
     permissions: 'Permissions',
@@ -314,7 +380,9 @@ const state = {
   recent_projects: [],
   default_projects_dir: '',
   templates: [],
-  selected_template: null
+  selected_template: null,
+  studio_blocks: [],
+  studio_drag: -1
 };
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const byId = id => document.getElementById(id);
@@ -352,15 +420,25 @@ function renderText() {
   byId('main-nav').setAttribute('aria-label', tr('navLabel'));
   byId('nav-home').textContent = tr('home');
   byId('nav-templates').textContent = tr('templates');
+  byId('nav-studio').textContent = tr('studio');
   byId('nav-settings').textContent = tr('settings');
   document.querySelectorAll('[data-i18n]').forEach(el => {
     el.textContent = tr(el.dataset.i18n);
   });
   const titleText = state.view === 'settings'
     ? tr('settings')
-    : state.view === 'templates' ? tr('templates') : tr('homeTitle');
+    : state.view === 'templates'
+      ? tr('templates')
+      : state.view === 'studio' ? tr('studio') : tr('homeTitle');
   byId('page-title').textContent = titleText;
   document.title = titleText + ' · AI Business Engine';
+  byId('studio-empty-text').textContent = tr('studioEmpty');
+  byId('studio-blocks-heading').textContent = tr('studioBlocks');
+  byId('studio-launch-btn').textContent = tr('studioLaunch');
+  byId('studio-save-btn').textContent = tr('saveSpecBtn');
+  byId('studio-cancel-btn').textContent = tr('studioCancel');
+  byId('studio-diff-heading').textContent = tr('studioDiff');
+  byId('studio-preview-heading').textContent = tr('studioPreview');
   byId('tpl-heading').textContent = tr('templates');
   byId('tpl-search-label').textContent = tr('tplSearchLabel');
   byId('tpl-empty').textContent = tr('tplEmpty');
@@ -505,16 +583,104 @@ function renderTemplatePreview() {
   details.append(entLi, roleLi);
 }
 
+function syncStudioBlocks() {
+  const src = state.current_spec && state.current_spec.pages && state.current_spec.pages[0]
+    ? state.current_spec.pages[0].blocks || []
+    : [];
+  state.studio_blocks = JSON.parse(JSON.stringify(src));
+}
+
+function moveStudioBlock(from, to) {
+  if (from < 0 || from === to || to < 0 || to >= state.studio_blocks.length) return;
+  const [item] = state.studio_blocks.splice(from, 1);
+  state.studio_blocks.splice(to, 0, item);
+  renderStudio();
+}
+
+function renderStudio() {
+  const hasPage = state.current_project && state.current_spec && state.current_spec.pages && state.current_spec.pages[0];
+  byId('studio-empty').hidden = Boolean(hasPage);
+  byId('studio-workspace').hidden = !hasPage;
+  if (!hasPage) return;
+  const orig = state.current_spec.pages[0].blocks || [];
+  const list = byId('studio-blocks');
+  list.textContent = '';
+  const mockValues = {net: 900, captured: 1200, refunded: 300};
+  const preview = byId('studio-preview');
+  preview.textContent = '';
+  state.studio_blocks.forEach((b, i) => {
+    const li = document.createElement('li');
+    li.draggable = true;
+    li.addEventListener('dragstart', () => { state.studio_drag = i; });
+    li.addEventListener('dragover', e => e.preventDefault());
+    li.addEventListener('drop', () => moveStudioBlock(state.studio_drag, i));
+    const name = document.createElement('strong');
+    name.textContent = tr('blk_' + b.type) || b.type;
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    if (b.bind) {
+      const sel = document.createElement('select');
+      sel.setAttribute('aria-label', name.textContent + ' ' + tr('studioPreview'));
+      sel.style.width = 'auto';
+      for (const k of ['net', 'captured', 'refunded']) {
+        const opt = document.createElement('option');
+        opt.value = 'revenue.' + k;
+        opt.textContent = tr('metric_' + k);
+        sel.append(opt);
+      }
+      sel.value = b.bind;
+      sel.addEventListener('change', () => {
+        b.bind = sel.value;
+        renderStudio();
+      });
+      actions.append(sel);
+    }
+    const up = document.createElement('button');
+    up.type = 'button';
+    up.className = 'secondary';
+    up.textContent = tr('moveUp');
+    up.disabled = i === 0;
+    up.addEventListener('click', () => moveStudioBlock(i, i - 1));
+    const down = document.createElement('button');
+    down.type = 'button';
+    down.className = 'secondary';
+    down.textContent = tr('moveDown');
+    down.disabled = i + 1 === state.studio_blocks.length;
+    down.addEventListener('click', () => moveStudioBlock(i, i + 1));
+    actions.append(up, down);
+    li.append(name, actions);
+    list.append(li);
+
+    const card = document.createElement('div');
+    card.className = 'hint';
+    card.style.padding = '8px 10px';
+    card.style.border = '1px solid var(--border)';
+    card.style.borderRadius = '8px';
+    card.style.marginBottom = '8px';
+    const key = b.bind ? b.bind.split('.')[1] : '';
+    card.textContent = (i + 1) + '. ' + name.textContent + (key ? ' · ' + tr('metric_' + key) + ' = TWD ' + mockValues[key] : (b.source ? ' · ' + b.source : ''));
+    preview.append(card);
+  });
+  const changed = JSON.stringify(orig) !== JSON.stringify(state.studio_blocks);
+  byId('studio-diff').textContent = changed
+    ? '- ' + JSON.stringify(orig) + '\n+ ' + JSON.stringify(state.studio_blocks)
+    : tr('studioNoDiff');
+  byId('studio-launch-btn').hidden = !(state.current_spec.payments && state.current_spec.payments.length);
+}
+
 function switchView(view, moveFocus = false) {
   state.view = view;
   byId('view-home').hidden = view !== 'home';
   byId('view-templates').hidden = view !== 'templates';
+  byId('view-studio').hidden = view !== 'studio';
   byId('view-settings').hidden = view !== 'settings';
   byId('nav-home').setAttribute('aria-current', view === 'home' ? 'page' : 'false');
   byId('nav-templates').setAttribute('aria-current', view === 'templates' ? 'page' : 'false');
+  byId('nav-studio').setAttribute('aria-current', view === 'studio' ? 'page' : 'false');
   byId('nav-settings').setAttribute('aria-current', view === 'settings' ? 'page' : 'false');
   renderText();
   if (view === 'templates') renderTemplates();
+  if (view === 'studio') renderStudio();
   if (moveFocus) byId('page-title').focus();
 }
 
@@ -528,9 +694,11 @@ function applyPayload(data) {
   state.dirty = false;
   state.recent_projects = Array.isArray(data.recent_projects) ? data.recent_projects : [];
   state.default_projects_dir = data.default_projects_dir || '';
+  syncStudioBlocks();
   paintTheme();
   renderText();
   renderProjects();
+  if (state.view === 'studio') renderStudio();
 }
 
 async function apiPost(url, payload) {
@@ -580,6 +748,42 @@ byId('nav-templates').addEventListener('click', async () => {
     } catch {
       setStatus('tpl-status', tr('loadFailed'), true);
     }
+  }
+});
+byId('nav-studio').addEventListener('click', () => switchView('studio', true));
+byId('studio-cancel-btn').addEventListener('click', () => {
+  syncStudioBlocks();
+  renderStudio();
+  setStatus('studio-status', tr('studioCancelled'));
+});
+byId('studio-save-btn').addEventListener('click', async () => {
+  if (!state.current_spec || !state.current_spec.pages || !state.current_spec.pages[0]) return;
+  const next = JSON.parse(JSON.stringify(state.current_spec));
+  next.pages[0].blocks = JSON.parse(JSON.stringify(state.studio_blocks));
+  try {
+    const res = await apiPost('/api/projects/save', {revision: state.current_revision, spec: next});
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('studio-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    applyPayload(data);
+    setStatus('studio-status', tr('saved'));
+  } catch {
+    setStatus('studio-status', tr('loadFailed'), true);
+  }
+});
+byId('studio-launch-btn').addEventListener('click', async () => {
+  try {
+    const res = await apiPost('/api/projects/studio', {});
+    if (!res.ok) {
+      const data = await res.json();
+      setStatus('studio-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    setStatus('studio-status', tr('studioLaunched'));
+  } catch {
+    setStatus('studio-status', tr('loadFailed'), true);
   }
 });
 byId('nav-settings').addEventListener('click', () => switchView('settings', true));
