@@ -78,6 +78,24 @@ with tempfile.TemporaryDirectory() as tmp:
                     builder.stdin.close()
         finally:
             app.terminate()
+    with subprocess.Popen([binary],cwd=root,
+                          env=dict(os.environ,DEMO_ROLE='sales'),
+                          stderr=subprocess.PIPE,text=True) as sales_app:
+        try:
+            sales_url=sales_app.stderr.readline().strip()
+            assert sales_url.startswith('http://127.0.0.1:'),sales_url
+            import http.cookiejar, urllib.request, urllib.error
+            jar=http.cookiejar.CookieJar()
+            opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+            opener.open(sales_url+'/').read()
+            for ep in ('/revenue/csv?start=2026-01-31&end=2026-02-02','/revenue/xlsx?start=2026-01-31&end=2026-02-02'):
+                try:
+                    opener.open(sales_url+ep)
+                    raise AssertionError('expected 403 for '+ep)
+                except urllib.error.HTTPError as err:
+                    assert err.code==403,(ep,err.code)
+        finally:
+            sales_app.terminate()
     with subprocess.Popen([binary],cwd=root,stderr=subprocess.PIPE,text=True) as restarted:
         try:
             restarted_url=restarted.stderr.readline().strip()

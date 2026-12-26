@@ -23,6 +23,7 @@ const messages = {
     captured: '實收', net: '淨收款',
     reportLoading: '查詢營收中…', noEvents: '期間內無帳務事件', reportError: '營收查詢失敗',
     start: '起日', end: '迄日（不含）', queryRevenue: '查詢營收',
+    exportCsv: '匯出 CSV', exportXlsx: '匯出 XLSX',
     chart: '每日{metric}趨勢', daily: '每日{metric}'
   },
   en: {
@@ -47,6 +48,7 @@ const messages = {
     captured: 'Captured', net: 'Net receipts',
     reportLoading: 'Loading revenue…', noEvents: 'No transactions in this period', reportError: 'Could not load revenue',
     start: 'Start date', end: 'End date (excluded)', queryRevenue: 'Load revenue',
+    exportCsv: 'Export CSV', exportXlsx: 'Export XLSX',
     chart: 'Daily trend: {metric}', daily: 'Daily totals: {metric}'
   }
 }

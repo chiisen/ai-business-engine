@@ -23,6 +23,7 @@ export const Revenue = {
       }catch{if(id===latest)status.value='reportError'}
     }
     const allowed=()=>props.permissions.includes('revenue.read')
+    const canExport=()=>props.permissions.includes('revenue.export')
     watch([allowed,()=>props.refresh],()=>{if(allowed())void refresh()},{immediate:true})
     function chart(days:Day[],label:string){
       const max=Math.max(1,...days.map(d=>Math.abs(d.net)))
@@ -44,7 +45,9 @@ export const Revenue = {
       h('form',{onSubmit:(e:Event)=>{e.preventDefault();void refresh()}},[
         h('label',[t('start'),h('input',{type:'date',required:true,value:start.value,onInput:(e:Event)=>start.value=(e.target as HTMLInputElement).value})]),
         h('label',[t('end'),h('input',{type:'date',required:true,value:end.value,onInput:(e:Event)=>end.value=(e.target as HTMLInputElement).value})]),
-        h('button',t('queryRevenue'))
+        h('button',t('queryRevenue')),
+        canExport()?h('a',{href:`/revenue/csv?start=${start.value}&end=${end.value}`,download:''},t('exportCsv')):null,
+        canExport()?h('a',{href:`/revenue/xlsx?start=${start.value}&end=${end.value}`,download:''},t('exportXlsx')):null
       ]),
       ])
       if(status.value||!data.value)return i===blocks.value.findIndex(x=>x.bind)?h('p',{role:'status'},status.value ? t(status.value) : ''):null

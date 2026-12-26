@@ -10,6 +10,7 @@
 - #41 生成器支援無訂單與無金流的資料實體專案（含 `required`、`unique`、`references` 跨表引用與 tenant 隔離檢查），生成精簡 SQLite 遷移、Rust CRUD API 與 Vue 清單表單。
 - #34 強化「我的專案」建立、開啟、切換、未儲存提醒、路徑越界攔截與獨立規格儲存（revision 衝突保護）。
 - #35 建立範本庫（`src/templates.rs`、`GET /api/templates`）與搜尋、預覽、取消及建立獨立副本流程。
+- #36 整合 `payment-demo` 完整範本流程，於營收區塊依 `revenue.export` 授權顯示 CSV/XLSX 匯出入口並以瀏覽器驗證授權與未授權狀態。
 
 - #1 新增 0.1 版 JSON Schema、Rust 規格驗證入口及模擬金流規格回歸測試。
 - #2 新增專案 CLI、Builder MCP 與規格整批試算及原子替換。
