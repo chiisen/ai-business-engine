@@ -136,6 +136,11 @@ fn call(preview: &mut Option<generate::Preview>, name: &str, args: &Value) -> Re
             Ok(json!({"valid":true}))
         }
         "apply_changes" => {
+            let _lock = if args["dry_run"] == false {
+                Some(lock_spec()?)
+            } else {
+                None
+            };
             let mut spec = read()?;
             let mut paths = vec![];
             for change in args["changes"].as_array().unwrap() {
@@ -154,9 +159,33 @@ fn call(preview: &mut Option<generate::Preview>, name: &str, args: &Value) -> Re
     }
 }
 
+fn lock_spec() -> Result<fs::File> {
+    let file = fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(".spec.lock")?;
+    file.try_lock()?;
+    Ok(file)
+}
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
+        [cmd] if cmd == "studio" => generate::studio(),
+        [cmd] if cmd == "studio-save" => {
+            let body: Value = serde_json::from_reader(std::io::stdin())?;
+            let _lock = lock_spec()?;
+            let mut s = read()?;
+            if body["revision"] != generate::hash(&s.to_string()) {
+                return Err("revision conflict".into());
+            }
+            *s.pointer_mut("/pages/0/blocks").ok_or("missing page")? = body["blocks"].clone();
+            validate(&s)?;
+            save(Path::new("."), &s, false)?;
+            println!("{}", generate::hash(&s.to_string()));
+            Ok(())
+        }
+
         [cmd, name] if cmd == "new" && name != "." => {
             init(Path::new(name))?;
             Ok(())

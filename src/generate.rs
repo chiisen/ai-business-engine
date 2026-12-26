@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, fs, path::Path, process::Command};
 type Files = BTreeMap<String, String>;
 const OUT: &str = "generated";
 const MANIFEST: &str = ".manifest.json";
-fn hash(s: &str) -> String {
+pub fn hash(s: &str) -> String {
     Sha256::digest(s.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -150,6 +150,12 @@ fn render(s: &Value) -> Result<Files> {
         "src/server.rs".into(),
         include_str!("../templates/src/server.rs").into(),
     );
+    let blocks = s.pointer("/pages/0/blocks").ok_or("a page is required")?;
+    files.insert("web/layout.ts".into(),format!("import {{ref}} from 'vue'\nexport type Block={{type:string,bind?:string,permission?:string,source?:string,id?:string,filter?:string,default?:string}}\nexport const blocks=ref<Block[]>({blocks} as Block[])\n"));
+    files.insert(
+        "web/studio.ts".into(),
+        "export const editor=()=>null\n".into(),
+    );
     let mut client = include_str!("../templates/client.ts").to_string();
     for (op, method) in [
         ("list", "GET"),
@@ -278,13 +284,29 @@ impl Drop for Preview {
     }
 }
 
-fn isolated() -> Result<(tempfile::TempDir, Command)> {
+fn isolated(studio: bool) -> Result<(tempfile::TempDir, Command)> {
     use std::process::Stdio;
     let spec = read()?;
     let root = tempfile::tempdir()?;
     let dir = root.path();
     let mut files = render(&spec)?;
     migrations::generate(&spec, &Files::new(), &mut files)?;
+    if studio {
+        files.insert(
+            "web/studio.ts".into(),
+            format!(
+                "let revision='{}'\n{}",
+                hash(&spec.to_string()),
+                include_str!("../templates/web/studio.ts")
+            ),
+        );
+        let main = files.get_mut("src/main.rs").unwrap();
+        *main = main.replace(
+            "let routes = router(app)",
+            "let routes = router(app).route(\"/studio\",axum::routing::post(save_layout))",
+        );
+        main.push_str(include_str!("../templates/studio.rs"));
+    }
     for (name, data) in files {
         let path = dir.join(name);
         fs::create_dir_all(path.parent().unwrap())?;
@@ -321,7 +343,7 @@ fn isolated() -> Result<(tempfile::TempDir, Command)> {
 }
 
 pub fn exercise(name: &str) -> Result<Value> {
-    let (_root, mut cmd) = isolated()?;
+    let (_root, mut cmd) = isolated(false)?;
     if name == "run_tests" {
         return Ok(json!({"passed":true}));
     }
@@ -341,7 +363,7 @@ pub fn exercise(name: &str) -> Result<Value> {
 
 pub fn launch() -> Result<(Preview, String)> {
     use std::io::{BufRead, BufReader};
-    let (root, mut cmd) = isolated()?;
+    let (root, mut cmd) = isolated(false)?;
     let mut child = cmd.spawn()?;
     let stderr = child.stderr.take().unwrap();
     let preview = Preview { child, _root: root };
@@ -444,4 +466,19 @@ pub fn build(release: bool) -> Result<Value> {
     let output = dest.join(name);
     temp.persist(&output)?;
     Ok(json!({"path":output}))
+}
+
+pub fn studio() -> Result<()> {
+    use std::process::Stdio;
+    let (_temp, mut cmd) = isolated(true)?;
+    cmd.env("PROJECT", std::env::current_dir()?)
+        .env("BUILDER", std::env::current_exe()?)
+        .stderr(Stdio::inherit());
+    if std::env::var_os("DEMO_HEADLESS").is_none() {
+        cmd.env_remove("DEMO_HEADLESS");
+    }
+    if !cmd.status()?.success() {
+        return Err("Studio stopped".into());
+    }
+    Ok(())
 }

@@ -1,3 +1,4 @@
+import {editor} from './studio'
 import '@fontsource-variable/noto-sans-tc/index.css'
 import { Revenue } from "./revenue"
 import { createApp, h, ref } from 'vue'
@@ -75,7 +76,8 @@ createApp({
           localStorage.setItem('theme',theme.value)
           paint()
         }},Object.entries({system:'跟隨系統',light:'淺色',dark:'深色'}).map(([value,name])=>h('option',{value},name)))])]),
-      permissions.value.includes("revenue.read")?h(Revenue,{refresh:refresh.value}):null,
+      editor(),
+      h(Revenue,{refresh:refresh.value,permissions:permissions.value},{default:()=>
       h('section',[
         h('form',{role:'search',onSubmit:(e:Event)=>{e.preventDefault(); applied=query.value.trim();void load(1)}},[
           h('input',{type:'search',placeholder:'搜尋訂單編號或狀態','aria-label':'搜尋訂單',value:query.value,onInput:(e:Event)=>query.value=(e.target as HTMLInputElement).value}),
@@ -97,7 +99,7 @@ createApp({
           }):null
         ]))),
         h('nav',[button('上一頁',()=>load(page.value-1),busy.value||page.value===1),h('span',`第 ${page.value} 頁`),button('下一頁',()=>load(page.value+1),busy.value||!more.value)])
-      ])
+      ])})
     ]
   }
 }).mount('#app')

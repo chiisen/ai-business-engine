@@ -99,3 +99,7 @@ Windows ARM64 需先驗證原生 Rust、Node 和瀏覽器工具鏈。macOS x64 �
 在 revenue 報表加入 `"export":["csv","xlsx"]` 並個別授予角色 `revenue.read` 與 `revenue.export`。下載使用 `GET /revenue/csv?start=2026-01-31&end=2026-02-02` 或將 csv 改成 xlsx。系統重查授權每日總額，最多 3,660 列，超出請縮小期間。檔案省略訂單識別碼及個資，稽核表僅記錄操作識別、格式與筆數等必要資訊。
 
 `payment-demo standalone` 使用獨立的 `.payment-standalone/business.sqlite`，不載入展示訂單，限 sales 身分。展示庫不可用作單機資料庫。可選的 server 建置與設定見 [PostgreSQL 文件](POSTGRES.md)，缺少設定時會停止。
+
+## Studio
+
+在展示專案目錄執行 `business-engine studio`，以拖拉或上移、下移調整首頁積木。統計卡片與趨勢圖可選擇實收、退款或淨收款。預覽使用隔離的種子資料與相同 Vue 元件。儲存僅更新規格，不覆寫生成成品。偵測到其他工具已儲存的版本時會拒絕寫入，請重新啟動編輯器讀取最新版本。測試時以 `node templates/web/studio-check.mjs 預覽網址` 驗證拖拉、綁定與版本衝突，僅在拋棄式專案執行此測試。
