@@ -44,6 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([npm, 'ci', '--ignore-scripts', '--no-audit'], cwd=web, check=True)
     subprocess.run([npm, 'run', 'build'], cwd=web, check=True)
     assert 'data:font/woff2' in (web / 'dist/app.css').read_text()
+    assert not list((web / "dist").glob("*.woff2"))
     package = os.environ.get('PACKAGE_NAME')
     mode='release' if package else 'debug'
     subprocess.run(['cargo','build','--locked','-q']+(['--release'] if package else []),cwd=out,check=True)

@@ -1,3 +1,3 @@
 export default {
-  build: { assetsInlineLimit: 2000000, rollupOptions: { output: { entryFileNames: 'app.js', assetFileNames: 'app.[ext]' } } }
+  build: { assetsInlineLimit: path => path.endsWith(".woff2") ? true : undefined, rollupOptions: { output: { entryFileNames: 'app.js', assetFileNames: 'app.[ext]' } } }
 }

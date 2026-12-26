@@ -47,8 +47,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             amount,
             time: time.into(),
         };
-        simulate(&app, event("pay", 1200, "2026-01-31T15:59:00Z")).map_err(|_| "payment failed")?;
-        refund(&app, event("refund", 300, "2026-01-31T16:01:00Z")).map_err(|_| "refund failed")?;
+        let payment = simulate(&app, event("pay", 1200, "2026-01-31T15:59:00Z"))
+            .map_err(|_| "payment failed")?;
+        let partial = refund(&app, event("refund", 300, "2026-01-31T16:01:00Z"))
+            .map_err(|_| "refund failed")?;
+        if payment.0["state"] != "success" || partial.0["state"] != "success" {
+            return Err("scenario incomplete".into());
+        }
         println!(
             "{}",
             report(
