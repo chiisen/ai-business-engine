@@ -5,6 +5,14 @@ try {
  const page = await browser.newPage({viewport:{width:360,height:780}})
  page.setDefaultTimeout(5000)
  await page.goto(process.argv[2])
+ await page.locator('article').first().waitFor()
+ assert.equal(await page.locator('article').count(),20)
+ const endpoint=process.argv[2]
+ assert.equal((await fetch(endpoint+'/orders')).status,403)
+ assert.equal((await fetch(endpoint+'/',{headers:{Origin:'https://other.invalid'}})).status,403)
+ assert.equal(await page.evaluate(async()=> (await fetch('/orders',{method:'POST'})).status),403)
+ await page.getByRole('searchbox').fill('missing')
+ await page.getByRole('button',{name:'搜尋'}).click()
  await page.getByText('查無訂單').waitFor()
  assert.equal(await page.getByText('新增訂單').count(),0)
  let resume

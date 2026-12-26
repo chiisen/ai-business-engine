@@ -2,7 +2,7 @@ use payment_demo::{
     api::{App, list_orders},
     revenue::report,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 pub fn serve(app: &App) -> Result<()> {

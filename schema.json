@@ -316,15 +316,18 @@
       "properties": {
         "value": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 4294967295
         },
         "orders": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 100000
         },
         "days": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 3650
         },
         "as_of": {
           "type": "string",

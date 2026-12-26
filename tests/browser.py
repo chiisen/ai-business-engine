@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     rpc('notifications/initialized', {}, True)
                     names=[tool['name'] for tool in rpc('tools/list',{})['tools']]
                     assert names==(['list_orders'] if role=='sales' else ['list_orders','get_revenue_report'])
-                    assert tool('list_orders')['orders']==[]
+                    assert tool('list_orders')['total']==(500 if role=='sales' else 1000)
                     for name in ['generate_code','sql','refund']:
                         assert rpc('tools/call',dict(name=name,arguments={}))['isError']
                     if role=='sales':

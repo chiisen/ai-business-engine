@@ -47,6 +47,14 @@ fn read() -> Result<Value> {
 fn tools() -> Vec<Value> {
     let mut list = vec![];
     for (name, description) in [
+        (
+            "generate_seed",
+            "Generate isolated SQLite seed data and report totals",
+        ),
+        (
+            "launch_preview",
+            "Launch isolated preview until this session ends",
+        ),
         ("preview_diff", "Preview generated file changes"),
         ("generate_code", "Apply reviewed revision"),
         ("init_project", "Initialize an empty working directory"),
@@ -75,7 +83,7 @@ fn tools() -> Vec<Value> {
     }
     list
 }
-fn call(name: &str, args: &Value) -> Result<Value> {
+fn call(preview: &mut Option<generate::Preview>, name: &str, args: &Value) -> Result<Value> {
     let tool = tools()
         .into_iter()
         .find(|t| t["name"] == name)
@@ -84,6 +92,12 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         return Err("invalid arguments".into());
     }
     match name {
+        "generate_seed" => generate::seed_summary(),
+        "launch_preview" => {
+            let (process, url) = generate::launch()?;
+            *preview = Some(process);
+            Ok(json!({"url":url}))
+        }
         "preview_diff" => generate::run(None),
         "generate_code" => generate::run(args["revision"].as_str()),
         "init_project" => init(Path::new(".")),
@@ -132,7 +146,12 @@ fn main() -> Result<()> {
             init(Path::new(name))?;
             Ok(())
         }
-        [cmd] if cmd == "mcp" => stdio::serve("business-engine", tools, call),
+        [cmd] if cmd == "mcp" => {
+            let mut preview = None;
+            stdio::serve("business-engine", tools, |name, args| {
+                call(&mut preview, name, args)
+            })
+        }
         _ => Err("usage: business-engine new NAME | mcp".into()),
     }
 }

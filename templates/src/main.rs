@@ -1,4 +1,5 @@
 mod runtime;
+mod seed;
 mod stdio;
 use payment_demo::{
     api::{App, Identity, router},
@@ -31,8 +32,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if path.is_symlink() {
         return Err("invalid database path".into());
     }
-    let db = open(path)?;
-    db.execute("INSERT OR IGNORE INTO tenants VALUES(?)", [id])?;
+    if path.exists() {
+        let check = rusqlite::Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        if check.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? != 0x41424544 {
+            return Err("not a demo database".into());
+        }
+    }
+    let mut db = open(path)?;
+    db.pragma_update(None, "application_id", 0x41424544)?;
+    seed::seed(&mut db, &payment_demo::api::SPEC["seed"])?;
+    let session: String = db.query_row("SELECT lower(hex(randomblob(32)))", [], |r| r.get(0))?;
+
     let app = App {
         db: Arc::new(Mutex::new(db)),
         identity: Some(Identity {
@@ -70,7 +83,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }),
         );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    eprintln!("http://{}", listener.local_addr()?);
+    let host = listener.local_addr()?.to_string();
+    let origin = format!("http://{host}");
+    eprintln!("{origin}");
+    let routes = routes.layer(axum::middleware::from_fn(
+        move |req: axum::extract::Request, next: axum::middleware::Next| {
+            let origin = origin.clone();
+            let host = host.clone();
+            let session = session.clone();
+            async move {
+                use axum::http::StatusCode;
+                let headers = req.headers();
+                let header = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
+                let index = req.uri().path() == "/" && req.method() == "GET";
+                let cookie = format!("demo={session}");
+                if header("host") != Some(host.as_str())
+                    || header("origin").is_some_and(|o| o != origin)
+                    || header("sec-fetch-site")
+                        .is_some_and(|s| !matches!(s, "same-origin" | "none"))
+                    || (!index
+                        && !header("cookie").is_some_and(|s| s.split("; ").any(|v| v == cookie)))
+                    || (req.method() != "GET"
+                        && (header("origin") != Some(origin.as_str())
+                            || header("x-demo-request") != Some("1")))
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                let mut response = next.run(req).await;
+                if index {
+                    response.headers_mut().insert(
+                        "set-cookie",
+                        format!("{cookie}; Path=/; HttpOnly; SameSite=Strict")
+                            .parse()
+                            .unwrap(),
+                    );
+                }
+                response
+                    .headers_mut()
+                    .insert("x-frame-options", "DENY".parse().unwrap());
+                Ok(response)
+            }
+        },
+    ));
     axum::serve(listener, routes).await?;
     Ok(())
 }

@@ -123,6 +123,10 @@ fn render(s: &Value) -> Result<Files> {
             &s["project"].as_str().unwrap().replace('-', "_"),
         ),
     );
+    files.insert(
+        "src/seed.rs".into(),
+        include_str!("../templates/src/seed.rs").into(),
+    );
     let mut client = include_str!("../templates/client.ts").to_string();
     for (op, method) in [
         ("list", "GET"),
@@ -196,6 +200,24 @@ pub fn run(expected: Option<&str>) -> Result<Value> {
             fs::write(path, data)?;
         }
     }
+    check_build(&check)?;
+    if read()? != spec || existing()? != old {
+        return Err("project changed during build".into());
+    }
+    let backup = temp.path().join("previous");
+    if !old.is_empty() {
+        fs::rename(OUT, &backup)?;
+    }
+    if let Err(e) = fs::rename(&stage, OUT) {
+        if !old.is_empty() && fs::rename(&backup, OUT).is_err() {
+            return Err(format!("restore previous from {:?}", temp.keep()).into());
+        }
+        return Err(e.into());
+    }
+    Ok(diff)
+}
+
+fn check_build(check: &Path) -> Result<()> {
     for args in [
         &["ci", "--ignore-scripts", "--no-audit", "--no-fund"][..],
         &["run", "build"],
@@ -219,18 +241,84 @@ pub fn run(expected: Option<&str>) -> Result<Value> {
     {
         return Err("staged cargo test failed".into());
     }
-    if read()? != spec || existing()? != old {
-        return Err("project changed during build".into());
+    Ok(())
+}
+
+pub struct Preview {
+    child: std::process::Child,
+    _root: tempfile::TempDir,
+}
+impl Drop for Preview {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
-    let backup = temp.path().join("previous");
-    if !old.is_empty() {
-        fs::rename(OUT, &backup)?;
+}
+
+pub fn launch() -> Result<(Preview, String)> {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    let spec = read()?;
+    let root = tempfile::tempdir()?;
+    let dir = root.path();
+    let mut files = render(&spec)?;
+    migrations::generate(&spec, &Files::new(), &mut files)?;
+    for (name, data) in files {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, data)?;
     }
-    if let Err(e) = fs::rename(&stage, OUT) {
-        if !old.is_empty() && fs::rename(&backup, OUT).is_err() {
-            return Err(format!("restore previous from {:?}", temp.keep()).into());
-        }
-        return Err(e.into());
+    check_build(dir)?;
+    let target = dir.join("target");
+    if !Command::new("cargo")
+        .args(["build", "--locked"])
+        .env("CARGO_TARGET_DIR", &target)
+        .current_dir(dir)
+        .output()?
+        .status
+        .success()
+    {
+        return Err("preview build failed".into());
     }
-    Ok(diff)
+    let bin = target
+        .join("debug")
+        .join(spec["project"].as_str().unwrap())
+        .with_extension(std::env::consts::EXE_EXTENSION);
+    let mut cmd = Command::new(bin);
+    cmd.current_dir(dir)
+        .env_clear()
+        .env("DEMO_ROLE", "manager")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    if let Some(system) = std::env::var_os("SystemRoot") {
+        cmd.env("SystemRoot", system);
+    }
+    let mut child = cmd.spawn()?;
+    let stderr = child.stderr.take().unwrap();
+    let preview = Preview { child, _root: root };
+    let mut url = String::new();
+    BufReader::new(stderr).read_line(&mut url)?;
+    if !url.starts_with("http://127.0.0.1:") {
+        return Err("preview failed to start".into());
+    }
+    Ok((preview, url.trim().into()))
+}
+
+#[path = "../templates/src/seed.rs"]
+mod seed;
+pub fn seed_summary() -> Result<Value> {
+    let spec = read()?;
+    let mut files = Files::new();
+    migrations::generate(&spec, &Files::new(), &mut files)?;
+    let mut db = rusqlite::Connection::open_in_memory()?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    db.execute_batch(&files["migrations/00001.sql"])?;
+    let count = seed::seed(&mut db, &spec["seed"])?;
+    let (days, total): (i64, i64) = db.query_row(
+        "SELECT count(distinct created_at),sum(amount) FROM orders",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(json!({"orders":count,"days":days,"total":total}))
 }

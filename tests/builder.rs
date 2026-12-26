@@ -171,3 +171,28 @@ fn crud_spec() {
             .contains("deleteOrder")
     );
 }
+
+#[test]
+fn isolated_demo() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    tool(root, "init_project", json!({}));
+    let first = tool(root, "generate_seed", json!({}));
+    assert_eq!(first["orders"], 1000);
+    assert_eq!(first["days"], 90);
+    assert_eq!(first, tool(root, "generate_seed", json!({})));
+    assert_eq!(
+        session(
+            root,
+            vec![("launch_preview", json!({"database":"production"}))]
+        )[0]["isError"],
+        true
+    );
+    assert!(
+        tool(root, "launch_preview", json!({}))["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("http://127.0.0.1:")
+    );
+    assert!(!root.join(".payment-demo").exists());
+}

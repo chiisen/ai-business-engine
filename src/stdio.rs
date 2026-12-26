@@ -3,7 +3,7 @@ use std::io::{self, BufRead};
 pub fn serve(
     name: &str,
     tools: impl Fn() -> Vec<Value>,
-    call: impl Fn(&str, &Value) -> Result<Value, Box<dyn std::error::Error>>,
+    mut call: impl FnMut(&str, &Value) -> Result<Value, Box<dyn std::error::Error>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut initialized = false;
     let mut ready = false;

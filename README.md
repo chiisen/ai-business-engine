@@ -71,3 +71,5 @@ cargo run --locked
 ## Runtime MCP
 
 展示程式與 Runtime MCP 使用相同工作目錄的 `.payment-demo/demo.sqlite`。以環境變數 `DEMO_ROLE` 選擇模擬身分，執行 `payment-demo mcp`。sales 可用 list_orders，manager 另可用 get_revenue_report。此為本機展示身分，不提供正式身分驗證。報表支援 1980 年以後台北時間，起日包含，迄日不包含。
+
+`generate_seed` 在記憶體內建立展示資料並回傳核對數字。`launch_preview` 重新從內建模板編譯，在獨立暫存目錄開啟回環預覽，下一次啟動或 stdio 結束時清理。兩者都不接受外部資料庫、端點或憑證。
