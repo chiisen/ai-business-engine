@@ -1,0 +1,68 @@
+{
+  "spec_version": "0.1",
+  "project": "inventory-app",
+  "mode": "demo",
+  "database": { "driver": "sqlite" },
+  "timezone": "Asia/Taipei",
+  "currency": "TWD",
+  "money_scale": 0,
+  "entities": [
+    {
+      "id": "products",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "sku": "string",
+        "name": "string",
+        "stock": "integer",
+        "low_stock_threshold": "integer",
+        "active": "boolean"
+      },
+      "required": ["sku", "name", "stock", "low_stock_threshold"],
+      "unique": ["sku"]
+    },
+    {
+      "id": "stock_movements",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "product_id": "uuid",
+        "request_key": "string",
+        "direction": "string",
+        "quantity": "integer",
+        "created_at": "datetime"
+      },
+      "required": ["product_id", "request_key", "direction", "quantity", "created_at"],
+      "unique": ["request_key"],
+      "references": { "product_id": "products.id" }
+    }
+  ],
+  "payments": [],
+  "roles": {
+    "viewer": {
+      "scope": "tenant",
+      "allow": ["products.list", "stock_movements.list"]
+    },
+    "manager": {
+      "scope": "tenant",
+      "allow": [
+        "products.list", "products.create", "products.update", "products.delete",
+        "stock_movements.list", "stock_movements.create"
+      ]
+    }
+  },
+  "reports": [],
+  "pages": [
+    {
+      "id": "inventory",
+      "title": "庫存管理",
+      "blocks": [
+        { "type": "data_table", "source": "products.list", "permission": "products.list" },
+        { "type": "data_table", "source": "stock_movements.list", "permission": "stock_movements.list" }
+      ]
+    }
+  ],
+  "runtime_mcp": { "allow": ["products.list", "stock_movements.list"] }
+}

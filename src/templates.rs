@@ -10,14 +10,24 @@ pub struct Template {
     pub raw: &'static str,
 }
 
-pub const TEMPLATES: &[Template] = &[Template {
-    id: "payment-demo",
-    name_zh: "金流管理展示",
-    name_en: "Payment Demo",
-    summary_zh: "訂單管理、模擬付款、部分退款、每日營收報表與角色權限展示（僅模擬交易，不含真實金流）。",
-    summary_en: "Orders, mock payments, partial refunds, daily revenue report, and role permissions (mock only, no live payments).",
-    raw: include_str!("../examples/payment-demo.json"),
-}];
+pub const TEMPLATES: &[Template] = &[
+    Template {
+        id: "payment-demo",
+        name_zh: "金流管理展示",
+        name_en: "Payment Demo",
+        summary_zh: "訂單管理、模擬付款、部分退款、每日營收報表與角色權限展示（僅模擬交易，不含真實金流）。",
+        summary_en: "Orders, mock payments, partial refunds, daily revenue report, and role permissions (mock only, no live payments).",
+        raw: include_str!("../examples/payment-demo.json"),
+    },
+    Template {
+        id: "inventory-app",
+        name_zh: "商品與庫存管理",
+        name_en: "Inventory Management",
+        summary_zh: "管理商品唯一 SKU、入出庫異動明細、現存量與低庫存提醒，支援並行扣庫防超賣。",
+        summary_en: "Manage unique SKU products, stock movement ledger, balances, low-stock alerts, and oversell prevention.",
+        raw: include_str!("../examples/inventory.json"),
+    },
+];
 
 pub fn find(id: &str) -> Result<(&'static Template, Value)> {
     let tpl = TEMPLATES
