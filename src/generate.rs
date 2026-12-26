@@ -131,6 +131,10 @@ fn render(s: &Value) -> Result<Files> {
         "src/payment.rs".into(),
         include_str!("../templates/src/payment.rs").into(),
     );
+    files.insert(
+        "web/FONT-LICENSE.txt".into(),
+        include_str!("../templates/web/FONT-LICENSE.txt").into(),
+    );
     let mut client = include_str!("../templates/client.ts").to_string();
     for (op, method) in [
         ("list", "GET"),
@@ -349,4 +353,79 @@ pub fn seed_summary() -> Result<Value> {
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     Ok(json!({"orders":count,"days":days,"total":total}))
+}
+
+fn reviewed() -> Result<Files> {
+    let spec = read()?;
+    let old = existing()?;
+    let mut files = render(&spec)?;
+    migrations::generate(&spec, &old, &mut files)?;
+    if files != old {
+        return Err("generate current revision first".into());
+    }
+    Ok(files)
+}
+pub fn export() -> Result<Value> {
+    let files = reviewed()?;
+    let out = Path::new("export");
+    if out.try_exists()? || out.is_symlink() {
+        return Err("export exists".into());
+    }
+    let temp = tempfile::tempdir_in(".")?;
+    for (name, data) in files {
+        let path = temp.path().join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, data)?;
+    }
+    fs::rename(temp.path(), out)?;
+    Ok(json!({"path":"export"}))
+}
+
+pub fn build(release: bool) -> Result<Value> {
+    let revision = hash(&read()?.to_string());
+    run(Some(&revision))?;
+    let root = tempfile::tempdir()?;
+    let dir = root.path();
+    for (name, data) in reviewed()? {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, data)?;
+    }
+    check_build(dir)?;
+    let mut cmd = Command::new("cargo");
+    cmd.args(["build", "--locked"])
+        .current_dir(dir)
+        .env("CARGO_TARGET_DIR", dir.join("target"));
+    if release {
+        cmd.arg("--release");
+    }
+    if !cmd.output()?.status.success() {
+        return Err("native build failed".into());
+    }
+    let spec = read()?;
+    if hash(&spec.to_string()) != revision {
+        return Err("spec changed during build".into());
+    }
+    let name = format!(
+        "{}{}",
+        spec["project"].as_str().unwrap(),
+        std::env::consts::EXE_SUFFIX
+    );
+    let bin = dir
+        .join("target")
+        .join(if release { "release" } else { "debug" })
+        .join(&name);
+    let dest = Path::new("dist");
+    if !dest.exists() {
+        fs::create_dir(dest)?
+    }
+    if !dest.symlink_metadata()?.is_dir() {
+        return Err("invalid dist".into());
+    }
+    let mut temp = tempfile::NamedTempFile::new_in(dest)?;
+    fs::copy(bin, temp.path())?;
+    temp.as_file_mut().sync_all()?;
+    let output = dest.join(name);
+    temp.persist(&output)?;
+    Ok(json!({"path":output}))
 }

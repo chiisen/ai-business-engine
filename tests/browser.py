@@ -30,12 +30,16 @@ with tempfile.TemporaryDirectory() as tmp:
         diff = tool('preview_diff')
         tool('generate_code', revision=diff['revision'])
         assert not any(tool('preview_diff')[k] for k in ('added','removed','changed'))
+        (root/'secret.log').write_text('excluded')
+        tool('export_project')
+        assert not (root/'export/secret.log').exists()
         builder.stdin.close()
-    out = root / 'generated'
+    out = root / 'export'
     web = out / 'web'
     subprocess.run([npm, 'ci', '--ignore-scripts', '--no-audit'], cwd=web, check=True)
     subprocess.run([npm, 'run', 'build'], cwd=web, check=True)
-    subprocess.run(['cargo','build','--locked','-q'],cwd=out,check=True)
+    assert 'data:font/woff2' in (web / 'dist/app.css').read_text()
+    subprocess.run(['cargo','build' ,'--locked','-q'],cwd=out,check=True)
     with subprocess.Popen([out / 'target/debug/payment-demo'],cwd=root,stderr=subprocess.PIPE,text=True) as app:
         try:
             url=app.stderr.readline().strip()

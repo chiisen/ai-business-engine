@@ -73,3 +73,9 @@ cargo run --locked
 展示程式與 Runtime MCP 使用相同工作目錄的 `.payment-demo/demo.sqlite`。以環境變數 `DEMO_ROLE` 選擇模擬身分，執行 `payment-demo mcp`。sales 可用 list_orders，manager 另可用 get_revenue_report。此為本機展示身分，不提供正式身分驗證。報表支援 1980 年以後台北時間，起日包含，迄日不包含。
 
 `generate_seed` 在記憶體內建立展示資料並回傳核對數字。`launch_preview` 重新從內建模板編譯，在獨立暫存目錄開啟回環預覽，下一次啟動或 stdio 結束時清理。兩者都不接受外部資料庫、端點或憑證。
+
+## 獨立交付
+
+在專案的上層目錄執行 `business-engine build payment-demo`。通過規格驗證、生成、前端建置與 Rust 測試後，本機執行檔放在 `payment-demo/dist/`。首頁內嵌前端、Noto Sans TC 和 SQLite 遷移。散布時附上 `web/FONT-LICENSE.txt`。
+
+呼叫 Builder 的 `export_project` 會在已生成的專案內建立 `export/`，不覆寫既有目錄。匯出僅包含受管理的原始碼、遷移、鎖定檔及建置資源。依「執行訂單頁面」的步驟可從匯出目錄重新建置。

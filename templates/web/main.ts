@@ -1,3 +1,4 @@
+import '@fontsource-variable/noto-sans-tc/index.css'
 import { Revenue } from "./revenue"
 import { createApp, h, ref } from 'vue'
 import { list, request, type Order } from './client'

@@ -1,3 +1,3 @@
 export default {
-  build: { rollupOptions: { output: { entryFileNames: 'app.js', assetFileNames: 'app.[ext]' } } }
+  build: { assetsInlineLimit: 2000000, rollupOptions: { output: { entryFileNames: 'app.js', assetFileNames: 'app.[ext]' } } }
 }

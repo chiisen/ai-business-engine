@@ -64,6 +64,10 @@ fn tools() -> Vec<Value> {
             "Verify isolated TWD 900 month boundary case",
         ),
         ("run_tests", "Run built-in tests in a temporary project"),
+        (
+            "export_project",
+            "Export validated source into a new export directory",
+        ),
         ("preview_diff", "Preview generated file changes"),
         ("generate_code", "Apply reviewed revision"),
         ("init_project", "Initialize an empty working directory"),
@@ -108,6 +112,7 @@ fn call(preview: &mut Option<generate::Preview>, name: &str, args: &Value) -> Re
             Ok(json!({"url":url}))
         }
         "simulate_payment" | "verify_report" | "run_tests" => generate::exercise(name),
+        "export_project" => generate::export(),
         "preview_diff" => generate::run(None),
         "generate_code" => generate::run(args["revision"].as_str()),
         "init_project" => init(Path::new(".")),
@@ -156,12 +161,23 @@ fn main() -> Result<()> {
             init(Path::new(name))?;
             Ok(())
         }
+        [cmd, name]
+            if cmd == "build"
+                && Path::new(name)
+                    .file_name()
+                    .is_some_and(|n| n == name.as_str())
+                && fs::symlink_metadata(name)?.is_dir() =>
+        {
+            env::set_current_dir(name)?;
+            println!("{}", generate::build(false)?);
+            Ok(())
+        }
         [cmd] if cmd == "mcp" => {
             let mut preview = None;
             stdio::serve("business-engine", tools, |name, args| {
                 call(&mut preview, name, args)
             })
         }
-        _ => Err("usage: business-engine new NAME | mcp".into()),
+        _ => Err("usage: business-engine new NAME | build NAME | mcp".into()),
     }
 }

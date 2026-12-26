@@ -1,4 +1,4 @@
-:root{font:16px/1.6 system-ui,sans-serif;color:#163746;background:#f2f6f7}
+:root{font:16px/1.6 "Noto Sans TC Variable",system-ui,sans-serif;color:#163746;background:#f2f6f7}
 *{box-sizing:border-box}
 body{margin:0}
 main{max-width:1060px;margin:auto;padding:clamp(16px,5vw,64px)}
