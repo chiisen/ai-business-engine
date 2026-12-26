@@ -67,10 +67,10 @@ ul.recent li:first-child{border-top:0}
     <button type="button" id="nav-home" aria-current="page">首頁</button>
     <button type="button" id="nav-templates">範本庫</button>
     <button type="button" id="nav-studio">Studio</button>
+    <button type="button" id="nav-ai">AI 對話</button>
     <button type="button" id="nav-database">資料庫</button>
     <button type="button" id="nav-permissions">權限</button>
     <button type="button" id="nav-settings">系統設定</button>
-    <span class="upcoming" aria-disabled="true"><span data-i18n="aiChat">AI 對話</span><span class="badge" data-i18n="soon">尚未開放</span></span>
     <span class="upcoming" aria-disabled="true"><span data-i18n="release">發布</span><span class="badge" data-i18n="soon">尚未開放</span></span>
   </nav>
 
@@ -180,6 +180,34 @@ ul.recent li:first-child{border-top:0}
             <div id="studio-preview"></div>
           </section>
         </div>
+      </div>
+    </div>
+
+    <div id="view-ai" hidden>
+      <section id="ai-chat-empty" hidden>
+        <p id="ai-chat-empty-text">請先開啟專案，再使用 AI 對話提出規格變更提案。</p>
+      </section>
+      <div id="ai-chat-workspace" hidden>
+        <section>
+          <h2 id="ai-chat-heading">AI 規格對話</h2>
+          <div id="ai-chat-context" class="hint"></div>
+          <label for="ai-prompt" id="ai-prompt-label">需求描述（僅產生規格提案，不會執行命令或發布）</label>
+          <input id="ai-prompt" autocomplete="off" placeholder="標題改為 營運管理後台">
+          <div class="actions" style="margin-top:12px">
+            <button type="button" class="primary" id="ai-propose-btn" style="margin-top:0">產生提案</button>
+            <button type="button" class="secondary" id="ai-cancel-btn">取消</button>
+            <button type="button" class="secondary" id="ai-undo-btn">復原上次變更</button>
+          </div>
+          <div id="ai-chat-status" class="status" role="status" aria-live="polite"></div>
+        </section>
+        <section id="ai-proposal-panel" hidden>
+          <h2 id="ai-proposal-heading">提案差異預覽</h2>
+          <pre id="ai-proposal-diff" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.82rem;margin:0"></pre>
+          <div class="actions" style="margin-top:12px">
+            <button type="button" class="primary" id="ai-apply-btn" style="margin-top:0">確認套用</button>
+            <button type="button" class="secondary" id="ai-discard-btn">捨棄提案</button>
+          </div>
+        </section>
       </div>
     </div>
 
@@ -319,6 +347,16 @@ const I18N = {
     metric_refunded: '退款',
     studioCancelled: '已還原未儲存的積木變更。',
     aiChat: 'AI 對話',
+    aiChatEmpty: '請先開啟專案，再使用 AI 對話提出規格變更提案。',
+    aiChatHeading: 'AI 規格對話',
+    aiPromptLabel: '需求描述（僅產生規格提案，不會執行命令或發布）',
+    aiProposeBtn: '產生提案',
+    aiUndoBtn: '復原上次變更',
+    aiProposalHeading: '提案差異預覽',
+    aiApplyBtn: '確認套用',
+    aiDiscardBtn: '捨棄提案',
+    aiUndone: '已復原上次規格變更。',
+    aiDiscarded: '已捨棄提案，原規格未修改。',
     database: '資料庫',
     dbEmpty: '請先開啟專案，即可檢視資料庫結構與遷移預覽。',
     dbHeading: '本機資料庫狀態',
@@ -435,6 +473,16 @@ const I18N = {
     metric_refunded: 'Refunded',
     studioCancelled: 'Reverted unsaved block changes.',
     aiChat: 'AI Chat',
+    aiChatEmpty: 'Open a project first to draft spec changes with AI chat.',
+    aiChatHeading: 'AI specification chat',
+    aiPromptLabel: 'Request (drafts spec proposal only; never runs commands or publishes)',
+    aiProposeBtn: 'Generate proposal',
+    aiUndoBtn: 'Undo last change',
+    aiProposalHeading: 'Proposal diff preview',
+    aiApplyBtn: 'Confirm & apply',
+    aiDiscardBtn: 'Discard proposal',
+    aiUndone: 'Restored previous specification.',
+    aiDiscarded: 'Discarded proposal; project.json unchanged.',
     database: 'Database',
     dbEmpty: 'Open a project first to inspect schema and pending migrations.',
     dbHeading: 'Local database status',
@@ -532,7 +580,8 @@ const state = {
   studio_drag: -1,
   perm_roles: {},
   ai_providers: [],
-  ai_selected: {provider: 'unconfigured', model: '', effort: ''}
+  ai_selected: {provider: 'unconfigured', model: '', effort: ''},
+  ai_proposal: null
 };
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const byId = id => document.getElementById(id);
@@ -571,6 +620,7 @@ function renderText() {
   byId('nav-home').textContent = tr('home');
   byId('nav-templates').textContent = tr('templates');
   byId('nav-studio').textContent = tr('studio');
+  byId('nav-ai').textContent = tr('aiChat');
   byId('nav-database').textContent = tr('database');
   byId('nav-permissions').textContent = tr('permissions');
   byId('nav-settings').textContent = tr('settings');
@@ -583,11 +633,22 @@ function renderText() {
       ? tr('templates')
       : state.view === 'studio'
         ? tr('studio')
-        : state.view === 'database'
-          ? tr('database')
-          : state.view === 'permissions' ? tr('permissions') : tr('homeTitle');
+        : state.view === 'ai'
+          ? tr('aiChat')
+          : state.view === 'database'
+            ? tr('database')
+            : state.view === 'permissions' ? tr('permissions') : tr('homeTitle');
   byId('page-title').textContent = titleText;
   document.title = titleText + ' · AI Business Engine';
+  byId('ai-chat-empty-text').textContent = tr('aiChatEmpty');
+  byId('ai-chat-heading').textContent = tr('aiChatHeading');
+  byId('ai-prompt-label').textContent = tr('aiPromptLabel');
+  byId('ai-propose-btn').textContent = tr('aiProposeBtn');
+  byId('ai-cancel-btn').textContent = tr('tplCancelBtn');
+  byId('ai-undo-btn').textContent = tr('aiUndoBtn');
+  byId('ai-proposal-heading').textContent = tr('aiProposalHeading');
+  byId('ai-apply-btn').textContent = tr('aiApplyBtn');
+  byId('ai-discard-btn').textContent = tr('aiDiscardBtn');
   byId('db-empty-text').textContent = tr('dbEmpty');
   byId('db-heading').textContent = tr('dbHeading');
   byId('db-tables-heading').textContent = tr('dbTablesHeading');
@@ -1092,23 +1153,45 @@ async function loadAiConfig() {
   }
 }
 
+function renderAiChat() {
+  const hasProject = Boolean(state.current_project);
+  byId('ai-chat-empty').hidden = hasProject;
+  byId('ai-chat-workspace').hidden = !hasProject;
+  if (!hasProject) return;
+  const modelLabel = state.ai_selected.provider + (state.ai_selected.model ? ' / ' + state.ai_selected.model : '');
+  byId('ai-chat-context').textContent =
+    tr('currentProject') + state.current_project.name + ' · ' + modelLabel + ' · scope: project.json only';
+  const panel = byId('ai-proposal-panel');
+  if (!state.ai_proposal) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  byId('ai-proposal-diff').textContent =
+    '- ' + JSON.stringify(state.ai_proposal.before.pages) + '\n+ ' + JSON.stringify(state.ai_proposal.proposed_spec.pages) +
+    '\n\nexport: ' + JSON.stringify(state.ai_proposal.proposed_spec.reports);
+}
+
 function switchView(view, moveFocus = false) {
   state.view = view;
   byId('view-home').hidden = view !== 'home';
   byId('view-templates').hidden = view !== 'templates';
   byId('view-studio').hidden = view !== 'studio';
+  byId('view-ai').hidden = view !== 'ai';
   byId('view-database').hidden = view !== 'database';
   byId('view-permissions').hidden = view !== 'permissions';
   byId('view-settings').hidden = view !== 'settings';
   byId('nav-home').setAttribute('aria-current', view === 'home' ? 'page' : 'false');
   byId('nav-templates').setAttribute('aria-current', view === 'templates' ? 'page' : 'false');
   byId('nav-studio').setAttribute('aria-current', view === 'studio' ? 'page' : 'false');
+  byId('nav-ai').setAttribute('aria-current', view === 'ai' ? 'page' : 'false');
   byId('nav-database').setAttribute('aria-current', view === 'database' ? 'page' : 'false');
   byId('nav-permissions').setAttribute('aria-current', view === 'permissions' ? 'page' : 'false');
   byId('nav-settings').setAttribute('aria-current', view === 'settings' ? 'page' : 'false');
   renderText();
   if (view === 'templates') renderTemplates();
   if (view === 'studio') renderStudio();
+  if (view === 'ai') void loadAiConfig().then(renderAiChat);
   if (view === 'database') void loadDatabase();
   if (view === 'permissions') renderPermissions();
   if (view === 'settings') void loadAiConfig();
@@ -1217,6 +1300,77 @@ byId('studio-launch-btn').addEventListener('click', async () => {
     setStatus('studio-status', tr('studioLaunched'));
   } catch {
     setStatus('studio-status', tr('loadFailed'), true);
+  }
+});
+byId('nav-ai').addEventListener('click', () => switchView('ai', true));
+byId('ai-cancel-btn').addEventListener('click', () => {
+  byId('ai-prompt').value = '';
+  state.ai_proposal = null;
+  renderAiChat();
+  setStatus('ai-chat-status', tr('aiDiscarded'));
+});
+byId('ai-discard-btn').addEventListener('click', () => {
+  state.ai_proposal = null;
+  renderAiChat();
+  setStatus('ai-chat-status', tr('aiDiscarded'));
+});
+byId('ai-propose-btn').addEventListener('click', async () => {
+  try {
+    const res = await apiPost('/api/projects/ai-propose', {prompt: byId('ai-prompt').value});
+    const data = await res.json();
+    if (!res.ok) {
+      state.ai_proposal = null;
+      renderAiChat();
+      setStatus('ai-chat-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    if (data.clarify) {
+      state.ai_proposal = null;
+      renderAiChat();
+      setStatus('ai-chat-status', data.question);
+      return;
+    }
+    state.ai_proposal = data;
+    renderAiChat();
+    setStatus('ai-chat-status', '');
+  } catch {
+    setStatus('ai-chat-status', tr('loadFailed'), true);
+  }
+});
+byId('ai-apply-btn').addEventListener('click', async () => {
+  if (!state.ai_proposal) return;
+  try {
+    const res = await apiPost('/api/projects/save', {
+      revision: state.ai_proposal.revision,
+      spec: state.ai_proposal.proposed_spec
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('ai-chat-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    state.ai_proposal = null;
+    applyPayload(data);
+    renderAiChat();
+    setStatus('ai-chat-status', tr('saved'));
+  } catch {
+    setStatus('ai-chat-status', tr('loadFailed'), true);
+  }
+});
+byId('ai-undo-btn').addEventListener('click', async () => {
+  try {
+    const res = await apiPost('/api/projects/ai-undo', {});
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('ai-chat-status', tr('actionFailed') + errorText(data.error), true);
+      return;
+    }
+    state.ai_proposal = null;
+    applyPayload(data);
+    renderAiChat();
+    setStatus('ai-chat-status', tr('aiUndone'));
+  } catch {
+    setStatus('ai-chat-status', tr('loadFailed'), true);
   }
 });
 byId('nav-database').addEventListener('click', () => switchView('database', true));

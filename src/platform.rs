@@ -795,6 +795,167 @@ fn handle(
             let payload = state_json(db, default_root)?;
             json_reply(stream, "200 OK", &payload)?;
         }
+        ("POST", "/api/projects/ai-propose") => {
+            let value: Value = match serde_json::from_slice(&body) {
+                Ok(v) => v,
+                Err(_) => {
+                    json_reply(stream, "400 Bad Request", &json!({"error": "invalid json"}))?;
+                    return Ok(());
+                }
+            };
+            let Some(dir) = current_project_dir(db)? else {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "no current project"}),
+                )?;
+                return Ok(());
+            };
+            let ai: Value = get_state(db, "ai_preferences")?
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+                .unwrap_or_else(|| json!({"provider": "unconfigured", "model": ""}));
+            let provider = ai["provider"].as_str().unwrap_or("unconfigured");
+            if provider != "mock" {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "enable mock AI provider in settings first", "data_sent": false}),
+                )?;
+                return Ok(());
+            }
+            let current = read_at(&dir)?;
+            let revision = generate::hash(&current.to_string());
+            let prompt = value["prompt"].as_str().unwrap_or("").trim();
+            if value.get("proposed_spec").is_none() && prompt.chars().count() < 4 {
+                json_reply(
+                    stream,
+                    "200 OK",
+                    &json!({
+                        "clarify": true,
+                        "question": "請說明要修改哪個區塊或標題（例如：「標題改為 營運後台」或「啟用營收匯出」）。",
+                        "model": ai["model"],
+                        "data_scope": "project.json"
+                    }),
+                )?;
+                return Ok(());
+            }
+            let mut next = if let Some(proposed) = value.get("proposed_spec") {
+                proposed.clone()
+            } else {
+                let mut draft = current.clone();
+                if let Some(rest) = prompt
+                    .strip_prefix("標題改為")
+                    .or_else(|| prompt.strip_prefix("title:"))
+                {
+                    let title = rest.trim();
+                    if !title.is_empty()
+                        && let Some(slot) = draft.pointer_mut("/pages/0/title")
+                    {
+                        *slot = json!(title);
+                    }
+                } else if prompt.contains("匯出") || prompt.to_ascii_lowercase().contains("export")
+                {
+                    if let Some(report) = draft.pointer_mut("/reports/0") {
+                        report["export"] = json!(["csv", "xlsx"]);
+                    }
+                    if let Some(allow) = draft
+                        .pointer_mut("/roles/manager/allow")
+                        .and_then(Value::as_array_mut)
+                        && !allow.iter().any(|v| v == "revenue.export")
+                    {
+                        allow.push(json!("revenue.export"));
+                    }
+                } else {
+                    json_reply(
+                        stream,
+                        "200 OK",
+                        &json!({
+                            "clarify": true,
+                            "question": "無法判定目標變更。請明確指定「標題改為 新標題」或「啟用營收匯出」。",
+                            "model": ai["model"],
+                            "data_scope": "project.json"
+                        }),
+                    )?;
+                    return Ok(());
+                }
+                draft
+            };
+            if next["project"] != current["project"] {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"valid": false, "error": "/project: project id cannot change"}),
+                )?;
+                return Ok(());
+            }
+            // Enforce mock-only safeguard even in AI proposals.
+            if let Some(payments) = next["payments"].as_array_mut() {
+                for p in payments {
+                    if p.get("provider").and_then(Value::as_str) == Some("live") {
+                        json_reply(
+                            stream,
+                            "400 Bad Request",
+                            &json!({"valid": false, "error": "/payments: live provider forbidden"}),
+                        )?;
+                        return Ok(());
+                    }
+                }
+            }
+            match validate(&next) {
+                Ok(()) => json_reply(
+                    stream,
+                    "200 OK",
+                    &json!({
+                        "valid": true,
+                        "clarify": false,
+                        "revision": revision,
+                        "model": ai["model"],
+                        "data_scope": "project.json",
+                        "before": current,
+                        "proposed_spec": next
+                    }),
+                )?,
+                Err(err) => json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"valid": false, "error": err}),
+                )?,
+            }
+        }
+        ("POST", "/api/projects/ai-undo") => {
+            let Some(dir) = current_project_dir(db)? else {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "no current project"}),
+                )?;
+                return Ok(());
+            };
+            let undo_path = dir.join(".undo.json");
+            if !fs::symlink_metadata(&undo_path).is_ok_and(|m| m.is_file()) {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": "no undo history available"}),
+                )?;
+                return Ok(());
+            }
+            let record: Value = serde_json::from_slice(&fs::read(&undo_path)?)?;
+            let current = read_at(&dir)?;
+            if record["after"] != generate::hash(&current.to_string()) {
+                json_reply(
+                    stream,
+                    "409 Conflict",
+                    &json!({"error": "revision conflict"}),
+                )?;
+                return Ok(());
+            }
+            let before = &record["spec"];
+            validate(before)?;
+            save(&dir, before, false)?;
+            let payload = state_json(db, default_root)?;
+            json_reply(stream, "200 OK", &payload)?;
+        }
         ("POST", "/api/projects/studio") => {
             let current: Value = match get_state(db, "current_project")?
                 .and_then(|raw| serde_json::from_str(&raw).ok())

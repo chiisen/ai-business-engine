@@ -21,8 +21,8 @@ try {
   await page.locator('html[lang=zh-TW]').waitFor({state: 'attached'})
   await page.getByText('尚未開啟專案').waitFor()
   await page.getByText('尚未建立或開啟任何專案').waitFor()
-  assert.equal(await page.locator('nav button').count(), 6)
-  assert.equal(await page.locator('nav .upcoming[aria-disabled="true"]').count(), 2)
+  assert.equal(await page.locator('nav button').count(), 7)
+  assert.equal(await page.locator('nav .upcoming[aria-disabled="true"]').count(), 1)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 
   // Keyboard navigation to settings and back home
@@ -211,6 +211,32 @@ try {
     assert.equal(body.data_sent, false)
   }
   await page.getByRole('button', {name: '首頁'}).click()
+
+  // AI chat: clarify vague prompt, reject invalid proposal, preview/discard, apply & undo
+  await page.getByRole('button', {name: 'AI 對話'}).click()
+  await page.getByRole('heading', {level: 1, name: 'AI 對話'}).waitFor()
+  await page.locator('#ai-chat-context').filter({hasText: 'mock-local'}).waitFor()
+  await page.locator('#ai-prompt').fill('幫我改')
+  await page.getByRole('button', {name: '產生提案'}).click()
+  await page.getByText('請說明要修改哪個區塊或標題').waitFor()
+  assert.equal((await fetch(endpoint + '/api/projects/ai-propose', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Origin': endpoint, 'X-Platform-Request': '1'},
+    body: JSON.stringify({prompt: 'bad', proposed_spec: {spec_version: '9.9', project: 'tpl-two'}})
+  })).status, 400)
+  await page.locator('#ai-prompt').fill('標題改為 營運總覽')
+  await page.getByRole('button', {name: '產生提案'}).click()
+  await page.locator('#ai-proposal-diff').filter({hasText: '營運總覽'}).waitFor()
+  await page.getByRole('button', {name: '捨棄提案'}).click()
+  await page.getByText('已捨棄提案，原規格未修改。').waitFor()
+  await page.locator('#ai-prompt').fill('標題改為 營運總覽')
+  await page.getByRole('button', {name: '產生提案'}).click()
+  await page.getByRole('button', {name: '確認套用'}).click()
+  await page.getByText('已儲存規格。').waitFor()
+  await page.getByRole('button', {name: '復原上次變更'}).click()
+  await page.getByText('已復原上次規格變更。').waitFor()
+  await page.getByRole('button', {name: '首頁'}).click()
+  assert.equal(await page.getByLabel('首頁標題（project.json）').inputValue(), '金流管理')
 
   // Close current project returns indicator to empty while keeping recent list
   await page.getByRole('button', {name: '關閉目前專案'}).click()
