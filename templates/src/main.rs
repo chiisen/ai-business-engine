@@ -1,6 +1,7 @@
 mod runtime;
 mod seed;
 mod stdio;
+mod storage;
 use payment_demo::{
     api::{App, Identity, router},
     open,
@@ -52,6 +53,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let mcp = match args.as_slice() {
+        [cmd, op]
+            if cmd == "demo" && matches!(op.as_str(), "--backup" | "--restore" | "--reset") =>
+        {
+            false
+        }
         [] => false,
         [s] if s == "demo" => false,
         [s] if s == "mcp" => true,
@@ -82,9 +88,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("not a demo database".into());
         }
     }
-    let mut db = open(path)?;
+    if args.len() == 2 && !path.exists() {
+        return Err("no existing demo database".into());
+    }
+    let lock = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("demo.lock"))?;
+    {
+        if args.len() == 2 {
+            lock.try_lock()?
+        } else {
+            lock.try_lock_shared()?
+        }
+    }
+    let mut db = open(&path)?;
     db.pragma_update(None, "application_id", 0x41424544)?;
     seed::seed(&mut db, &payment_demo::api::SPEC["seed"])?;
+    if args.len() == 2 {
+        return storage::maintain(&mut db, &path, &args[1]);
+    }
     let session: String = db.query_row("SELECT lower(hex(randomblob(32)))", [], |r| r.get(0))?;
 
     let app = App {
@@ -127,6 +152,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let host = listener.local_addr()?.to_string();
     let origin = format!("http://{host}");
     eprintln!("{origin}");
+    if storage::browse(&origin).is_err() {
+        eprintln!("請用瀏覽器開啟上方網址");
+    }
     let routes = routes.layer(axum::middleware::from_fn(
         move |req: axum::extract::Request, next: axum::middleware::Next| {
             let origin = origin.clone();

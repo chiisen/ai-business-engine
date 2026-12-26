@@ -79,3 +79,11 @@ cargo run --locked
 在專案的上層目錄執行 `business-engine build payment-demo`。通過規格驗證、生成、前端建置與 Rust 測試後，本機執行檔放在 `payment-demo/dist/`。首頁內嵌前端、Noto Sans TC 和 SQLite 遷移。散布時附上 `web/FONT-LICENSE.txt`。
 
 呼叫 Builder 的 `export_project` 會在已生成的專案內建立 `export/`，不覆寫既有目錄。匯出僅包含受管理的原始碼、遷移、鎖定檔及建置資源。依「執行訂單頁面」的步驟可從匯出目錄重新建置。
+
+## 展示資料維護
+
+執行檔預設啟動展示並開啟瀏覽器，設定 `DEMO_HEADLESS=1` 可略過自動開啟。請固定工作目錄，更新執行檔時保留 `.payment-demo/`。停止同目錄的展示與 MCP 後執行以下指令。
+
+- `payment-demo demo --backup` 建立一致的 backup.sqlite。既有備份須先移出。
+- `payment-demo demo --reset` 顯示目標後，輸入 YES 才用固定種子重建。
+- `payment-demo demo --restore` 確認後還原同版備份。還原前檢查展示識別、完整性與外鍵，還原後核對筆數和金額。

@@ -135,6 +135,13 @@ fn render(s: &Value) -> Result<Files> {
         "web/FONT-LICENSE.txt".into(),
         include_str!("../templates/web/FONT-LICENSE.txt").into(),
     );
+    files.insert(
+        "src/storage.rs".into(),
+        include_str!("../templates/src/storage.rs").replace(
+            "payment_demo",
+            &s["project"].as_str().unwrap().replace('-', "_"),
+        ),
+    );
     let mut client = include_str!("../templates/client.ts").to_string();
     for (op, method) in [
         ("list", "GET"),
@@ -295,6 +302,7 @@ fn isolated() -> Result<(tempfile::TempDir, Command)> {
     cmd.current_dir(dir)
         .env_clear()
         .env("DEMO_ROLE", "manager")
+        .env("DEMO_HEADLESS", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());

@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+os.environ['DEMO_HEADLESS']='1'
 engine = Path('target/debug/business-engine').resolve()
 npm = 'npm.cmd' if os.name == 'nt' else 'npm'
 with tempfile.TemporaryDirectory() as tmp:
@@ -63,3 +64,20 @@ with tempfile.TemporaryDirectory() as tmp:
                     builder.stdin.close()
         finally:
             app.terminate()
+    import sqlite3
+    def maintenance(op, confirm='YES'):
+        return subprocess.run([out / 'target/debug/payment-demo','demo',op],cwd=root,
+                              input=confirm+'\n',text=True,capture_output=True).returncode
+    def totals():
+        with sqlite3.connect(root/'.payment-demo/demo.sqlite') as db:
+            result=db.execute('SELECT (SELECT count(*) FROM orders),count(*),sum(amount) FROM ledger').fetchone()
+        db.close()
+        return result
+    assert totals()==(1000,2,1500)
+    assert maintenance('--backup')==0
+    assert maintenance('--reset','NO')!=0
+    assert totals()==(1000,2,1500)
+    assert maintenance('--reset')==0
+    assert totals()==(1000,0,None)
+    assert maintenance('--restore')==0
+    assert totals()==(1000,2,1500)
