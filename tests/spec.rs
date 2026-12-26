@@ -11,6 +11,7 @@ fn demo() {
 fn rejects_invalid_specs_at_source() {
     for (path, bad) in [
         ("/spec_version", json!("2")),
+        ("/payments/0/provider", json!("live")),
         ("/payments/0/id", json!("orders")),
         ("/entities/0/fields/amount", json!("float")),
         ("/entities/0/fields/amount", json!("string")),
