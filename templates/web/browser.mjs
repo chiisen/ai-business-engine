@@ -1,3 +1,4 @@
+import {writeFile} from 'node:fs/promises'
 import {chromium} from '@playwright/test'
 import assert from 'node:assert/strict'
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
@@ -24,6 +25,12 @@ try {
  await page.getByRole('heading',{name:'900'}).waitFor()
  const actual=await page.evaluate(async()=> (await fetch('/revenue?start=2026-01-31&end=2026-02-02')).json())
  assert.equal(actual.days.reduce((sum,d)=>sum+d.net,0),900)
+ const csv=await page.evaluate(async()=> (await fetch('/revenue/csv?start=2026-01-31&end=2026-02-02')).text())
+ assert.ok(csv.includes('1200,0,1200')&&csv.includes('0,300,-300'))
+ const sheet=await page.request.get(endpoint+'/revenue/xlsx?start=2026-01-31&end=2026-02-02')
+ assert.equal(sheet.status(),200)
+ await writeFile('test.xlsx',await sheet.body())
+ assert.equal((await sheet.body()).toString('ascii',0,2),'PK')
  await page.reload()
  await page.getByRole('searchbox').fill('missing')
  await page.getByRole('button',{name:'搜尋'}).click()

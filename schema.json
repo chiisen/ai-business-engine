@@ -189,6 +189,16 @@
           },
           "permission": {
             "$ref": "#/$defs/reference"
+          },
+          "export": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "xlsx",
+                "csv"
+              ]
+            }
           }
         },
         "additionalProperties": false

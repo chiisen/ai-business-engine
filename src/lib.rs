@@ -90,6 +90,9 @@ pub fn validate(s: &Value) -> Result<(), String> {
         for m in items(&r["metrics"]) {
             metrics.insert(format!("{id}.{}", string(m)), perm.clone());
         }
+        if r["export"].as_array().is_some_and(|a| !a.is_empty()) {
+            actions.insert(format!("{id}.export"));
+        }
         reads.insert(perm);
     }
     let mut granted = HashSet::new();

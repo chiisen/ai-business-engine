@@ -28,7 +28,10 @@ with tempfile.TemporaryDirectory() as tmp:
 
         rpc('initialize', dict(protocolVersion='2025-11-25'))
         rpc('notifications/initialized', {}, True)
-        tool('init_project')
+        spec=tool('init_project')
+        tool('apply_changes',dry_run=False,changes=[
+            dict(path='/reports',value=[dict(spec['reports'][0],export=['xlsx','csv'])]),
+            dict(path='/roles/manager/allow',value=spec['roles']['manager']['allow']+['revenue.export'])])
         diff = tool('preview_diff')
         tool('generate_code', revision=diff['revision'])
         assert not any(tool('preview_diff')[k] for k in ('added','removed','changed'))
@@ -51,6 +54,11 @@ with tempfile.TemporaryDirectory() as tmp:
             url=app.stderr.readline().strip()
             assert url.startswith('http://127.0.0.1:'),url
             subprocess.run(['node','browser.mjs',url],cwd=web,check=True)
+            import xml.etree.ElementTree as ET
+            from zipfile import ZipFile
+            with ZipFile(web/'test.xlsx') as workbook:
+                sheet=ET.fromstring(workbook.read('xl/worksheets/sheet1.xml'))
+                assert [int(sheet.find(f'.//{{*}}c[@r="D{i}"]/{{*}}v').text) for i in (2,3)]==[1200,-300]
             for role in ['sales','manager']:
                 with subprocess.Popen([binary,'mcp'],cwd=root,
                                       env=dict(os.environ,DEMO_ROLE=role),stdin=subprocess.PIPE,

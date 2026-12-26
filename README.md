@@ -93,3 +93,7 @@ cargo run --locked
 Native 工作流程可手動執行。Linux x64、Windows x64 和 macOS ARM64 分別在對應 runner 編譯並執行，通過後才封裝。版本標籤須三者成功，且 release 環境已設定必要審核者，經核准後才建立發行草稿。未設定時禁止發行。
 
 Windows ARM64 需先驗證原生 Rust、Node 和瀏覽器工具鏈。macOS x64 需可用的 Intel runner。Linux ARM64 需配合 ARM64 瀏覽器與原生套件。這三項尚未列入驗收，不以交叉編譯作為執行證據。
+
+## 營收匯出
+
+在 revenue 報表加入 `"export":["csv","xlsx"]` 並個別授予角色 `revenue.read` 與 `revenue.export`。下載使用 `GET /revenue/csv?start=2026-01-31&end=2026-02-02` 或將 csv 改成 xlsx。系統重查授權每日總額，最多 3,660 列，超出請縮小期間。檔案省略訂單識別碼及個資，稽核表僅記錄操作識別、格式與筆數等必要資訊。

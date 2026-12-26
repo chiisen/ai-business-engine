@@ -142,6 +142,10 @@ fn render(s: &Value) -> Result<Files> {
             &s["project"].as_str().unwrap().replace('-', "_"),
         ),
     );
+    files.insert(
+        "src/export.rs".into(),
+        include_str!("../templates/src/export.rs").into(),
+    );
     let mut client = include_str!("../templates/client.ts").to_string();
     for (op, method) in [
         ("list", "GET"),

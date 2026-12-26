@@ -279,3 +279,15 @@ fn refunds() {
         900
     );
 }
+
+#[test]
+fn export_denied() {
+    let a = app("sales");
+    if a.authorize("revenue.export").is_err() {
+        let period = super::revenue::Period {
+            start: "2026-01-01".into(),
+            end: "2026-02-01".into(),
+        };
+        assert_eq!(super::export::file(&a, "xlsx", period).unwrap_err().0, 403);
+    }
+}

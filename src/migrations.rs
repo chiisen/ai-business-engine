@@ -108,6 +108,12 @@ pub fn generate(spec: &Value, old: &Files, files: &mut Files) -> Result<()> {
     {
         sql += include_str!("../templates/attempts.sql");
     }
+    if !paths
+        .iter()
+        .any(|p| files[p].contains("CREATE TABLE export_audit("))
+    {
+        sql += "CREATE TABLE export_audit(actor TEXT NOT NULL,tenant_id TEXT NOT NULL,report TEXT NOT NULL,format TEXT NOT NULL,rows INTEGER NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP) STRICT;\n";
+    }
     if !sql.is_empty() {
         let name = format!("migrations/{:05}.sql", paths.len() + 1);
         files.insert(name.clone(), sql);
