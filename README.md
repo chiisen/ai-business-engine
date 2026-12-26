@@ -47,3 +47,9 @@ assert_eq!(spec["spec_version"], "0.1");
 ```
 
 `preview_diff` 回傳新增、移除、異動清單及 `revision`。將該值傳給 `generate_code`，通過暫存測試後才替換 `generated/`。此目錄由引擎管理，手寫檔案請放在目錄外。若有衝突請先備份並移出手改內容，還原原始生成檔後再試。只在可信任的工作目錄啟動建置，Cargo 可能讀取上層的工具鏈設定。
+
+## SQLite 遷移
+
+展示模板以 rusqlite 0.44 的 bundled SQLite 執行 STRICT 表、外鍵與交易式遷移。評估 SeaORM 2.0.4 的非同步實體映射和 SeaQuery 1.0.2 的跨庫查詢建構後，首版直接用 rusqlite 控制連線 PRAGMA 與 SQLite 特有約束。尚未驗證上述兩套件的跨庫行為。
+
+目前生成單一 orders 實體。新增欄位以可空欄位保留舊資料，刪除與改型別需先備份並人工審查。每次啟動按 user_version 套用缺少的遷移，拒絕較新版本資料庫。

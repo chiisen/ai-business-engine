@@ -1,3 +1,5 @@
+#[path = "migrations.rs"]
+mod migrations;
 use super::{Result, read};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -56,14 +58,22 @@ fn existing() -> Result<Files> {
 fn render(s: &Value) -> Result<Files> {
     let mut files = Files::new();
     files.insert("project.json".into(), serde_json::to_string_pretty(s)?);
-    files.insert("src/lib.rs".into(),"pub const SPEC: &str = include_str!(\"../project.json\");\n#[test]\nfn embedded() { assert!(!SPEC.is_empty()); }\n".into());
     files.insert(
-        "Cargo.toml".into(),
-        format!(
-            "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
-            s["project"].as_str().unwrap()
-        ),
+        "src/lib.rs".into(),
+        include_str!("../templates/src/lib.rs").into(),
     );
+    for (name, content) in [
+        ("Cargo.toml", include_str!("../templates/Cargo.toml")),
+        ("Cargo.lock", include_str!("../templates/Cargo.lock")),
+    ] {
+        files.insert(
+            name.into(),
+            content.replace(
+                "name = \"payment-demo\"",
+                &format!("name = \"{}\"", s["project"].as_str().unwrap()),
+            ),
+        );
+    }
     Ok(files)
 }
 pub fn run(expected: Option<&str>) -> Result<Value> {
@@ -74,11 +84,7 @@ pub fn run(expected: Option<&str>) -> Result<Value> {
     }
     let old = existing()?;
     let mut files = render(&spec)?;
-    for (name, content) in &old {
-        if name.starts_with("migrations/") {
-            files.insert(name.clone(), content.clone());
-        }
-    }
+    migrations::generate(&spec, &old, &mut files)?;
     let added: Vec<_> = files.keys().filter(|k| !old.contains_key(*k)).collect();
     let removed: Vec<_> = old.keys().filter(|k| !files.contains_key(*k)).collect();
     let changed: Vec<_> = files
@@ -106,7 +112,7 @@ pub fn run(expected: Option<&str>) -> Result<Value> {
         }
     }
     if !Command::new("cargo")
-        .args(["test", "--quiet"])
+        .args(["test", "--locked", "--quiet"])
         .current_dir(check)
         .output()?
         .status
