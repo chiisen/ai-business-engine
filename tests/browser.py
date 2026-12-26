@@ -40,6 +40,7 @@ with tempfile.TemporaryDirectory() as tmp:
         try:
             url=app.stderr.readline().strip()
             assert url.startswith('http://127.0.0.1:'),url
+            subprocess.run(['node','browser.mjs',url],cwd=web,check=True)
             for role in ['sales','manager']:
                 with subprocess.Popen([out / 'target/debug/payment-demo','mcp'],cwd=root,
                                       env=dict(os.environ,DEMO_ROLE=role),stdin=subprocess.PIPE,
@@ -54,8 +55,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     if role=='sales':
                         assert rpc('tools/call',dict(name='get_revenue_report',arguments={}))['isError']
                     else:
-                        assert tool('get_revenue_report',start='2026-01-31',end='2026-02-02')['net']==0
+                        assert tool('get_revenue_report',start='2026-01-31',end='2026-02-02')['net']==900
                     builder.stdin.close()
-            subprocess.run(['node','browser.mjs',url],cwd=web,check=True)
         finally:
             app.terminate()

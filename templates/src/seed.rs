@@ -21,7 +21,11 @@ pub fn seed(db: &mut Connection, seed: &Value) -> rusqlite::Result<i64> {
                 key,
                 TENANT,
                 owner,
-                100 + (state % 10000) as i64,
+                if i == 0 {
+                    1200
+                } else {
+                    100 + (state % 10000) as i64
+                },
                 seed["as_of"].as_str().unwrap(),
                 format!("-{} days", i % days)
             ])?;

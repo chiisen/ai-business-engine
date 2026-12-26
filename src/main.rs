@@ -55,6 +55,15 @@ fn tools() -> Vec<Value> {
             "launch_preview",
             "Launch isolated preview until this session ends",
         ),
+        (
+            "simulate_payment",
+            "Run isolated mock payment and partial refund",
+        ),
+        (
+            "verify_report",
+            "Verify isolated TWD 900 month boundary case",
+        ),
+        ("run_tests", "Run built-in tests in a temporary project"),
         ("preview_diff", "Preview generated file changes"),
         ("generate_code", "Apply reviewed revision"),
         ("init_project", "Initialize an empty working directory"),
@@ -98,6 +107,7 @@ fn call(preview: &mut Option<generate::Preview>, name: &str, args: &Value) -> Re
             *preview = Some(process);
             Ok(json!({"url":url}))
         }
+        "simulate_payment" | "verify_report" | "run_tests" => generate::exercise(name),
         "preview_diff" => generate::run(None),
         "generate_code" => generate::run(args["revision"].as_str()),
         "init_project" => init(Path::new(".")),

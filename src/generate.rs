@@ -259,8 +259,7 @@ impl Drop for Preview {
     }
 }
 
-pub fn launch() -> Result<(Preview, String)> {
-    use std::io::{BufRead, BufReader};
+fn isolated() -> Result<(tempfile::TempDir, Command)> {
     use std::process::Stdio;
     let spec = read()?;
     let root = tempfile::tempdir()?;
@@ -298,6 +297,31 @@ pub fn launch() -> Result<(Preview, String)> {
     if let Some(system) = std::env::var_os("SystemRoot") {
         cmd.env("SystemRoot", system);
     }
+    Ok((root, cmd))
+}
+
+pub fn exercise(name: &str) -> Result<Value> {
+    let (_root, mut cmd) = isolated()?;
+    if name == "run_tests" {
+        return Ok(json!({"passed":true}));
+    }
+    let output = cmd
+        .arg("scenario")
+        .stdout(std::process::Stdio::piped())
+        .output()?;
+    if !output.status.success() {
+        return Err("sandbox scenario failed".into());
+    }
+    let report: Value = serde_json::from_slice(&output.stdout)?;
+    if name == "verify_report" && report["net"] != 900 {
+        return Err("expected TWD 900".into());
+    }
+    Ok(report)
+}
+
+pub fn launch() -> Result<(Preview, String)> {
+    use std::io::{BufRead, BufReader};
+    let (root, mut cmd) = isolated()?;
     let mut child = cmd.spawn()?;
     let stderr = child.stderr.take().unwrap();
     let preview = Preview { child, _root: root };

@@ -10,6 +10,47 @@ use std::sync::{Arc, Mutex};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let id = "00000000-0000-0000-0000-000000000001";
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args == ["scenario"] {
+        use payment_demo::{
+            payment::{Event, refund, simulate},
+            revenue::{Period, report},
+        };
+        let db = open(":memory:")?;
+        db.execute("INSERT INTO tenants VALUES(?)", [id])?;
+        db.execute("INSERT INTO orders(id,tenant_id,owner_id,status,amount,created_at) VALUES(?1,?1,?1,'pending',1200,'2026-01-31T15:00:00Z')",[id])?;
+        let app = App {
+            db: Arc::new(Mutex::new(db)),
+            identity: Some(Identity {
+                role: "manager".into(),
+                tenant: id.into(),
+                user: id.into(),
+            }),
+        };
+        let event = |key: &str, amount: i64, time: &str| Event {
+            order: id.into(),
+            event: key.into(),
+            key: key.into(),
+            currency: "TWD".into(),
+            outcome: "success".into(),
+            amount,
+            time: time.into(),
+        };
+        simulate(&app, event("pay", 1200, "2026-01-31T15:59:00Z")).map_err(|_| "payment failed")?;
+        refund(&app, event("refund", 300, "2026-01-31T16:01:00Z")).map_err(|_| "refund failed")?;
+        println!(
+            "{}",
+            report(
+                &app,
+                Period {
+                    start: "2026-01-31".into(),
+                    end: "2026-02-02".into()
+                }
+            )
+            .map_err(|_| "report failed")?
+            .0
+        );
+        return Ok(());
+    }
     let mcp = match args.as_slice() {
         [] => false,
         [s] if s == "demo" => false,

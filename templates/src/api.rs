@@ -171,6 +171,18 @@ pub fn router(app: App) -> Router {
     if enabled("revenue.read") {
         router = router.route("/revenue", get(super::revenue::get));
     }
+    if enabled("checkout.simulate") {
+        router = router.route(
+            "/simulate",
+            post(|State(a): State<App>, Json(e)| async move { super::payment::simulate(&a, e) }),
+        );
+    }
+    if enabled("checkout.refund_mock") {
+        router = router.route(
+            "/refund",
+            post(|State(a): State<App>, Json(e)| async move { super::payment::refund(&a, e) }),
+        );
+    }
     if enabled("orders.list") {
         router = router.route("/orders", get(list));
     }

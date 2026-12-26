@@ -196,3 +196,15 @@ fn isolated_demo() {
     );
     assert!(!root.join(".payment-demo").exists());
 }
+
+#[test]
+fn isolated_month_boundary() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    tool(root, "init_project", json!({}));
+    assert_eq!(tool(root, "verify_report", json!({}))["net"], 900);
+    assert_eq!(
+        session(root, vec![("run_tests", json!({"command":"other"}))])[0]["isError"],
+        true
+    );
+}

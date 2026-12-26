@@ -19,6 +19,24 @@ createApp({
     const failure = ref(false)
     const permissions = ref<string[]>([])
     const can = (op:string) => permissions.value.includes('orders.'+op)
+    const notice=ref('')
+    const refresh=ref(0)
+    async function trade(o:Order,refund=false){
+      const amount=refund?Number(prompt('退款金額')):o.amount
+      if(!Number.isSafeInteger(amount)||amount<=0)return
+      if(refund&&!confirm(`訂單 ${o.id} 確認退款 ${amount} 元？`))return
+      const key=crypto.randomUUID()
+      busy.value=true
+      try {
+        const result=await fetch(refund?'/refund':'/simulate',{method:'POST',
+          headers:{'Content-Type':'application/json','X-Demo-Request':'1'},
+          body:JSON.stringify({order:o.id,key,event:key,amount,currency:o.currency,outcome:'success',
+            time:new Date().toISOString().slice(0,19)+'Z'})})
+        notice.value=result.ok?'交易已完成':'交易未完成，請核對金額與權限'
+      } catch {notice.value='待確認，請勿重複操作'}
+      await load(page.value)
+      refresh.value++
+    }
     let applied = ''
     async function load(target:number){
       busy.value=true
@@ -46,12 +64,13 @@ createApp({
     }
     return ()=>[
       h('header',[h('small','BUSINESS ENGINE　 /　 DEMO'),h('h1','訂單管理')]),
-      permissions.value.includes("revenue.read")?h(Revenue):null,
+      permissions.value.includes("revenue.read")?h(Revenue,{refresh:refresh.value}):null,
       h('section',[
         h('form',{role:'search',onSubmit:(e:Event)=>{e.preventDefault(); applied=query.value.trim();void load(1)}},[
           h('input',{type:'search',placeholder:'搜尋訂單編號或狀態','aria-label':'搜尋訂單',value:query.value,onInput:(e:Event)=>query.value=(e.target as HTMLInputElement).value}),
           h('button',{disabled:busy.value},'搜尋')
         ]),
+        notice.value?h('div',{role:'status'},notice.value):null,
         can('create')?edit():null,
         busy.value?h('p',{role:'status'},'載入中…'):
         failure.value?h('p',{role:'alert'},['無法讀取或更新訂單。',button('重試',()=>load(page.value))]):
@@ -59,6 +78,8 @@ createApp({
         h('div',orders.value.map(o=>h('article',{key:o.id},[
           h('div',[h('strong',o.id),h('time',o.created_at)]),
           h('span',labels[o.status]??o.status),h('b',money.format(o.amount)),
+          permissions.value.includes('checkout.simulate')&&o.status==='pending'?button('模擬付款',()=>trade(o)):null,
+          permissions.value.includes('checkout.refund_mock')&&['paid','partially_refunded'].includes(o.status)?button('退款',()=>trade(o,true)):null,
           can('update')&&o.status==='pending'?edit(o.id):null,
           can('delete')&&o.status==='pending'?button('刪除',async()=>{
             if(confirm('刪除此訂單？'))try{await request('/orders/'+encodeURIComponent(o.id),'DELETE');await load(1)}catch{failure.value=true}

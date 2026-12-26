@@ -1,10 +1,11 @@
-import {h, ref, onMounted} from 'vue'
+import {h, ref, onMounted, watch} from 'vue'
 import {request} from './client'
 
 type Day = {day:string,net:number,captured:number,refunded:number}
 type Report = {days:Day[], net:number}
 export const Revenue = {
-  setup(){
+  props: {refresh:Number},
+  setup(props:{refresh?:number}){
     const start=ref('2026-11-27'), end=ref('2026-12-27')
     const data=ref<Report>()
     const status=ref('')
@@ -20,6 +21,7 @@ export const Revenue = {
       }catch{if(id===latest)status.value='營收查詢失敗'}
     }
     onMounted(refresh)
+    watch(()=>props.refresh,refresh)
     function chart(days:Day[]){
       const max=Math.max(1,...days.map(d=>Math.abs(d.net)))
       const points=days.map((d,i)=>[12+i*576/Math.max(days.length-1,1),80-d.net/max*65])
