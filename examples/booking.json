@@ -1,0 +1,65 @@
+{
+  "spec_version": "0.1",
+  "project": "booking-app",
+  "mode": "demo",
+  "database": { "driver": "sqlite" },
+  "timezone": "Asia/Taipei",
+  "currency": "TWD",
+  "money_scale": 0,
+  "entities": [
+    {
+      "id": "resources",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "code": "string",
+        "name": "string",
+        "duration_minutes": "integer",
+        "active": "boolean"
+      },
+      "required": ["code", "name", "duration_minutes"],
+      "unique": ["code"]
+    },
+    {
+      "id": "bookings",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "resource_id": "uuid",
+        "start_at": "datetime",
+        "end_at": "datetime",
+        "status": "string"
+      },
+      "required": ["resource_id", "start_at", "end_at", "status"],
+      "references": { "resource_id": "resources.id" }
+    }
+  ],
+  "payments": [],
+  "roles": {
+    "customer": {
+      "scope": "owned",
+      "allow": ["resources.list", "bookings.list", "bookings.create", "bookings.update"]
+    },
+    "admin": {
+      "scope": "tenant",
+      "allow": [
+        "resources.list", "resources.create", "resources.update",
+        "bookings.list", "bookings.create", "bookings.update", "bookings.delete"
+      ]
+    }
+  },
+  "reports": [],
+  "pages": [
+    {
+      "id": "booking",
+      "title": "預約管理",
+      "blocks": [
+        { "type": "data_table", "source": "resources.list", "permission": "resources.list" },
+        { "type": "data_table", "source": "bookings.list", "permission": "bookings.list" }
+      ]
+    }
+  ],
+  "runtime_mcp": { "allow": ["resources.list", "bookings.list"] }
+}

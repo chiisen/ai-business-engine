@@ -51,6 +51,14 @@ pub const TEMPLATES: &[Template] = &[
         summary_en: "Manage departments, unique employee codes, roles, and active/terminated history with scoped access (no payroll).",
         raw: include_str!("../examples/hr.json"),
     },
+    Template {
+        id: "booking-app",
+        name_zh: "預約管理",
+        name_en: "Booking & Conflict Check",
+        summary_zh: "管理資源、服務長度與台北時間預約日程，提供重疊衝突防護、相鄰時段可用、改期回滾與並行搶單保護。",
+        summary_en: "Manage resources, durations, and Asia/Taipei bookings with overlap checks, adjacent slots, safe reschedules, and concurrency guard.",
+        raw: include_str!("../examples/booking.json"),
+    },
 ];
 
 pub fn find(id: &str) -> Result<(&'static Template, Value)> {
