@@ -8,6 +8,16 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const FILE: &str = "project.json";
 
 fn save(root: &Path, v: &Value, new: bool) -> Result<()> {
+    if !new {
+        let before = read()?;
+        let mut history = tempfile::NamedTempFile::new_in(root)?;
+        serde_json::to_writer(
+            &mut history,
+            &json!({"spec":before,"after":generate::hash(&v.to_string())}),
+        )?;
+        history.as_file().sync_all()?;
+        history.persist(root.join(".undo.json"))?;
+    }
     let mut temp = tempfile::NamedTempFile::new_in(root)?;
     serde_json::to_writer_pretty(&mut temp, v)?;
     writeln!(temp)?;
@@ -68,6 +78,16 @@ fn tools() -> Vec<Value> {
             "export_project",
             "Export validated source into a new export directory",
         ),
+        (
+            "find_references",
+            "Find uses of a block, permission or field",
+        ),
+        ("diagnose", "Diagnose a proposed specification"),
+        (
+            "undo",
+            "Restore the last saved specification and preview changes",
+        ),
+        ("build_release", "Build only the native release profile"),
         ("preview_diff", "Preview generated file changes"),
         ("generate_code", "Apply reviewed revision"),
         ("init_project", "Initialize an empty working directory"),
@@ -81,6 +101,12 @@ fn tools() -> Vec<Value> {
         ),
     ] {
         let input = match name {
+            "find_references" => {
+                json!({"type":"object","properties":{"target":{"type":"string","minLength":1}},"required":["target"],"additionalProperties":false})
+            }
+            "diagnose" => {
+                json!({"type":"object","properties":{"spec":{"type":"object"}},"required":["spec"],"additionalProperties":false})
+            }
             "generate_code" => {
                 json!({"type":"object","properties":{"revision":{"type":"string"}},"required":["revision"],"additionalProperties":false})
             }
@@ -113,6 +139,43 @@ fn call(preview: &mut Option<generate::Preview>, name: &str, args: &Value) -> Re
         }
         "simulate_payment" | "verify_report" | "run_tests" => generate::exercise(name),
         "export_project" => generate::export(),
+        "find_references" => {
+            let mut paths = vec![];
+            references(&read()?, "", args["target"].as_str().unwrap(), &mut paths);
+            Ok(json!({"paths":paths}))
+        }
+        "diagnose" => match validate(&args["spec"]) {
+            Ok(()) => Ok(json!({"valid":true})),
+            Err(reason) => {
+                let path = reason.split(':').next().unwrap_or("");
+                let hint = if path.contains("permission") || path.contains("allow") {
+                    "核對角色授權、資料綁定與 Runtime 唯讀白名單"
+                } else if path.contains("version") {
+                    "指定支援版本 0.1"
+                } else if path.contains("fields") {
+                    "核對欄位型別與引用它的金額或識別碼"
+                } else {
+                    "依 get_schema 修正欄位，再以 find_references 檢查引用"
+                };
+                Ok(json!({"valid":false,"path":path,"reason":reason,"hint":hint}))
+            }
+        },
+        "undo" => {
+            let _lock = lock_spec()?;
+            if !fs::symlink_metadata(".undo.json")?.is_file() {
+                return Err("unsafe history".into());
+            }
+            let record: Value = serde_json::from_slice(&fs::read(".undo.json")?)?;
+            if record["after"] != generate::hash(&read()?.to_string()) {
+                return Err("project changed".into());
+            }
+            let before = &record["spec"];
+            validate(before)?;
+            let diff = generate::preview(before.clone())?;
+            save(Path::new("."), before, false)?;
+            Ok(diff)
+        }
+        "build_release" => generate::build(true),
         "preview_diff" => generate::run(None),
         "generate_code" => generate::run(args["revision"].as_str()),
         "init_project" => init(Path::new(".")),
@@ -208,5 +271,34 @@ fn main() -> Result<()> {
             })
         }
         _ => Err("usage: business-engine new NAME | build NAME | mcp".into()),
+    }
+}
+
+fn references(value: &Value, path: &str, target: &str, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            if let (Some(entity), Some(field)) =
+                (value["entity"].as_str(), value["amount_field"].as_str())
+                && target == format!("{entity}.{field}")
+            {
+                out.push(format!("{path}/amount_field"))
+            }
+            for (key, item) in map {
+                if key != "id" {
+                    references(item, &format!("{path}/{key}"), target, out)
+                }
+            }
+        }
+        Value::Array(arr) => {
+            for (i, item) in arr.iter().enumerate() {
+                references(item, &format!("{path}/{i}"), target, out)
+            }
+        }
+        Value::String(s)
+            if s == target || s.split_once('.').is_some_and(|(id, _)| id == target) =>
+        {
+            out.push(path.to_owned())
+        }
+        _ => {}
     }
 }

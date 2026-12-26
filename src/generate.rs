@@ -195,7 +195,12 @@ fn render(s: &Value) -> Result<Files> {
     Ok(files)
 }
 pub fn run(expected: Option<&str>) -> Result<Value> {
-    let spec = read()?;
+    plan(read()?, expected)
+}
+pub fn preview(spec: Value) -> Result<Value> {
+    plan(spec, None)
+}
+fn plan(spec: Value, expected: Option<&str>) -> Result<Value> {
     let revision = hash(&spec.to_string());
     if expected.is_some_and(|e| e != revision) {
         return Err("stale specification".into());

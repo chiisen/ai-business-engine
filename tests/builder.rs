@@ -208,3 +208,40 @@ fn isolated_month_boundary() {
         true
     );
 }
+#[test]
+fn maintenance() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    let mut spec = tool(root, "init_project", json!({}));
+    assert_eq!(
+        tool(root, "find_references", json!({"target":"orders.amount"}))["paths"],
+        json!(["/payments/0/amount_field"])
+    );
+    spec["spec_version"] = json!("unknown");
+    assert_eq!(
+        tool(root, "diagnose", json!({"spec":spec}))["path"],
+        "/spec_version"
+    );
+    fs::write(root.join("data.sqlite"), "untouched").unwrap();
+    tool(
+        root,
+        "apply_changes",
+        json!({"dry_run":false,"changes":[{"path":"/seed/orders","value":7}]}),
+    );
+    assert!(
+        tool(root, "undo", json!({}))["added"]
+            .as_array()
+            .unwrap()
+            .len()
+            > 1
+    );
+    assert_eq!(tool(root, "get_summary", json!({}))["seed"]["orders"], 1000);
+    assert_eq!(
+        fs::read_to_string(root.join("data.sqlite")).unwrap(),
+        "untouched"
+    );
+    assert_eq!(
+        session(root, vec![("build_release", json!({"command":"publish"}))])[0]["isError"],
+        true
+    );
+}
