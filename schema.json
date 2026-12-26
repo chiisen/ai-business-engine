@@ -24,8 +24,7 @@
     "roles",
     "reports",
     "pages",
-    "runtime_mcp",
-    "seed"
+    "runtime_mcp"
   ],
   "properties": {
     "spec_version": {
@@ -87,6 +86,41 @@
                 "string",
                 "integer"
               ]
+            }
+          },
+          "required": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "uniqueItems": true
+          },
+          "unique": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/id"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                }
+              ]
+            }
+          },
+          "references": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/id"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$"
             }
           }
         },

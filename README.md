@@ -15,6 +15,8 @@ assert_eq!(spec["spec_version"], "0.1");
 
 已載入的 JSON 可呼叫 `business_engine::validate(&spec)`。結構或引用錯誤會回傳第一個失敗位置的 JSON Pointer 與原因，例如 `/payments/0/entity: unknown entity`。驗證角色可引用的操作後，執行期 MCP 僅允許角色已獲授權的查詢。
 
+當 `payments` 與 `reports` 為空陣列且省略 `seed` 時，生成器改走資料實體模式（可選填 `required`、`unique`、`references` 宣告必填、租戶內唯一鍵與跨實體引用），僅產出 SQLite 遷移、通用 CRUD API 與 Vue 清單表單，不包含訂單、帳本或付款入口。
+
 ## 第一個展示情境
 
 > 建立金流管理後台。讓業務查自己的訂單，讓主管查看團隊營收。使用模擬交易展示付款、退款與報表更新，再讓 AI 查詢同一份報表。

@@ -5,15 +5,15 @@ fn column(name: &str, ty: &Value, required: bool) -> Result<String> {
     let n = format!("\"{name}\"");
     let def = match ty.as_str().unwrap() {
         "uuid" => format!(
-            "TEXT CHECK(length({n})=36 AND substr({n},9,1)='-' AND substr({n},14,1)='-' AND substr({n},19,1)='-' AND substr({n},24,1)='-' AND length(replace({n},'-',''))=32 AND replace({n},'-','') NOT GLOB '*[^a-f0-9]*')"
+            "TEXT CHECK({n} IS NULL OR (length({n})=36 AND substr({n},9,1)='-' AND substr({n},14,1)='-' AND substr({n},19,1)='-' AND substr({n},24,1)='-' AND length(replace({n},'-',''))=32 AND replace({n},'-','') NOT GLOB '*[^a-f0-9]*'))"
         ),
-        "money" => format!("INTEGER CHECK({n}>=0)"),
-        "boolean" => format!("INTEGER CHECK({n} IN (0,1))"),
+        "money" => format!("INTEGER CHECK({n} IS NULL OR {n}>=0)"),
+        "boolean" => format!("INTEGER CHECK({n} IS NULL OR {n} IN (0,1))"),
         "datetime" => format!(
             "TEXT CHECK({n} IS NULL OR strftime('%Y-%m-%dT%H:%M:%SZ',{n},'+0 days') IS {n})"
         ),
         "order_status" => format!(
-            "TEXT CHECK({n} IN ('pending','paid','failed','unknown','partially_refunded','refunded'))"
+            "TEXT CHECK({n} IS NULL OR {n} IN ('pending','paid','failed','unknown','partially_refunded','refunded'))"
         ),
         "integer" => "INTEGER".into(),
         "string" => "TEXT".into(),
@@ -49,7 +49,148 @@ fn fields(spec: &Value) -> Result<&Value> {
     }
     Ok(f)
 }
+fn is_required(entity: &Value, field: &str) -> bool {
+    if matches!(field, "id" | "tenant_id" | "owner_id") {
+        return true;
+    }
+    match entity.get("required").and_then(Value::as_array) {
+        Some(list) => list.iter().any(|v| v.as_str() == Some(field)),
+        None => true,
+    }
+}
+
+fn create_entity_sql(entity: &Value) -> Result<String> {
+    let id = entity["id"].as_str().unwrap();
+    let fields = entity["fields"].as_object().unwrap();
+    let mut parts = Vec::new();
+    for (name, ty) in fields {
+        parts.push(column(name, ty, is_required(entity, name))?);
+    }
+    parts.push("UNIQUE(\"tenant_id\",\"id\")".into());
+    if let Some(uniques) = entity.get("unique").and_then(Value::as_array) {
+        for item in uniques {
+            let cols: Vec<String> = match item {
+                Value::String(s) => vec![format!("\"{s}\"")],
+                Value::Array(arr) => arr
+                    .iter()
+                    .map(|v| format!("\"{}\"", v.as_str().unwrap()))
+                    .collect(),
+                _ => continue,
+            };
+            parts.push(format!("UNIQUE(\"tenant_id\",{})", cols.join(",")));
+        }
+    }
+    parts.push("FOREIGN KEY(\"tenant_id\") REFERENCES tenants(id)".into());
+    if let Some(refs) = entity.get("references").and_then(Value::as_object) {
+        for (field, target) in refs {
+            let spec = target.as_str().unwrap();
+            let (target_entity, target_field) = spec.split_once('.').unwrap_or((spec, "id"));
+            parts.push(format!(
+                "FOREIGN KEY(\"tenant_id\",\"{field}\") REFERENCES \"{target_entity}\"(\"tenant_id\",\"{target_field}\")"
+            ));
+        }
+    }
+    Ok(format!(
+        "CREATE TABLE \"{id}\"(\n {}\n) STRICT;\n",
+        parts.join(",\n ")
+    ))
+}
+
+fn generate_entities(spec: &Value, old: &Files, files: &mut Files) -> Result<()> {
+    let next_entities = spec["entities"].as_array().unwrap();
+    let previous: Option<Value> = old
+        .get("project.json")
+        .map(|s| serde_json::from_str(s))
+        .transpose()?;
+    let mut sql = String::new();
+    let mut paths = Vec::new();
+    for (name, content) in old {
+        if name.starts_with("migrations/") {
+            if name != &format!("migrations/{:05}.sql", paths.len() + 1) {
+                return Err("invalid migration sequence".into());
+            }
+            paths.push(name.clone());
+            files.insert(name.clone(), content.clone());
+        }
+    }
+    if paths.is_empty() {
+        sql.push_str("CREATE TABLE tenants(id TEXT PRIMARY KEY) STRICT;\n");
+        for entity in next_entities {
+            sql.push_str(&create_entity_sql(entity)?);
+        }
+    } else {
+        let prev_spec = previous.as_ref().ok_or("missing previous spec")?;
+        let prev_entities = prev_spec["entities"].as_array().unwrap();
+        for before in prev_entities {
+            let id = before["id"].as_str().unwrap();
+            let after = next_entities
+                .iter()
+                .find(|e| e["id"].as_str() == Some(id))
+                .ok_or_else(|| {
+                    format!("destructive change removing entity {id} requires manual review")
+                })?;
+            let before_fields = before["fields"].as_object().unwrap();
+            let after_fields = after["fields"].as_object().unwrap();
+            for (k, ty) in before_fields {
+                if after_fields.get(k) != Some(ty) {
+                    return Err(format!(
+                        "destructive change to {id}.{k} requires manual review and backup"
+                    )
+                    .into());
+                }
+            }
+            if before.get("required") != after.get("required")
+                || before.get("unique") != after.get("unique")
+                || before.get("references") != after.get("references")
+            {
+                return Err(format!(
+                    "destructive constraint change on {id} requires manual review and backup"
+                )
+                .into());
+            }
+            for (k, ty) in after_fields {
+                if !before_fields.contains_key(k) {
+                    if is_required(after, k) {
+                        return Err(format!(
+                            "adding required column {id}.{k} requires manual review"
+                        )
+                        .into());
+                    }
+                    sql.push_str(&format!(
+                        "ALTER TABLE \"{id}\" ADD COLUMN {};\n",
+                        column(k, ty, false)?
+                    ));
+                }
+            }
+        }
+        for after in next_entities {
+            let id = after["id"].as_str().unwrap();
+            if !prev_entities.iter().any(|e| e["id"].as_str() == Some(id)) {
+                sql.push_str(&create_entity_sql(after)?);
+            }
+        }
+    }
+    if !sql.is_empty() {
+        let name = format!("migrations/{:05}.sql", paths.len() + 1);
+        files.insert(name.clone(), sql);
+        paths.push(name);
+    }
+    let imports = paths
+        .iter()
+        .map(|p| format!("include_str!(\"../{p}\")"))
+        .collect::<Vec<_>>()
+        .join(",\n");
+    files.insert(
+        "src/migrations.rs".into(),
+        format!("pub const SQL: &[&str] = &[{imports}];\n"),
+    );
+    Ok(())
+}
+
 pub fn generate(spec: &Value, old: &Files, files: &mut Files) -> Result<()> {
+    if spec["payments"].as_array().is_some_and(Vec::is_empty) {
+        return generate_entities(spec, old, files);
+    }
     let next = fields(spec)?;
     let previous: Option<Value> = old
         .get("project.json")

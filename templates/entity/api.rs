@@ -1,0 +1,442 @@
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State},
+    http::StatusCode,
+    routing::get,
+};
+use rusqlite::{
+    Connection, params_from_iter,
+    types::{Value as SqlValue, ValueRef},
+};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use std::sync::{Arc, LazyLock, Mutex};
+
+pub static SPEC: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(super::SPEC).unwrap());
+
+#[derive(Clone)]
+pub struct Identity {
+    pub role: String,
+    pub tenant: String,
+    pub user: String,
+}
+
+impl Identity {
+    pub fn allows(&self, op: &str) -> bool {
+        SPEC["roles"][&self.role]["allow"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|v| v == op))
+    }
+
+    pub fn owner(&self) -> Option<&str> {
+        (SPEC["roles"][&self.role]["scope"] == "owned").then_some(self.user.as_str())
+    }
+}
+
+#[derive(Clone)]
+pub struct App {
+    pub db: Arc<Mutex<Connection>>,
+    pub identity: Option<Identity>,
+}
+
+pub type Error = (StatusCode, Json<Value>);
+pub type Response = Result<Json<Value>, Error>;
+
+pub fn error(status: StatusCode, msg: &str) -> Error {
+    (status, Json(json!({ "error": msg })))
+}
+
+impl App {
+    pub fn authorize(&self, op: &str) -> Result<&Identity, Error> {
+        let id = self
+            .identity
+            .as_ref()
+            .filter(|id| id.allows(op))
+            .ok_or_else(|| error(StatusCode::FORBIDDEN, "forbidden"))?;
+        Ok(id)
+    }
+
+    pub fn permissions(&self) -> Vec<String> {
+        let Some(id) = &self.identity else {
+            return vec![];
+        };
+        SPEC["roles"][&id.role]["allow"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+fn find_entity(name: &str) -> Option<&'static Value> {
+    SPEC["entities"]
+        .as_array()?
+        .iter()
+        .find(|e| e["id"].as_str() == Some(name))
+}
+
+fn is_required(entity: &Value, field: &str) -> bool {
+    if matches!(field, "id" | "tenant_id" | "owner_id") {
+        return true;
+    }
+    match entity.get("required").and_then(Value::as_array) {
+        Some(list) => list.iter().any(|v| v.as_str() == Some(field)),
+        None => true,
+    }
+}
+
+fn is_uuid(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.len() != 36 {
+        return false;
+    }
+    for (i, &b) in bytes.iter().enumerate() {
+        if matches!(i, 8 | 13 | 18 | 23) {
+            if b != b'-' {
+                return false;
+            }
+        } else if !matches!(b, b'0'..=b'9' | b'a'..=b'f') {
+            return false;
+        }
+    }
+    true
+}
+
+fn to_sql(field: &str, ty: &str, required: bool, raw: Option<&Value>) -> Result<SqlValue, Error> {
+    let Some(val) = raw else {
+        if required {
+            return Err(error(StatusCode::BAD_REQUEST, "missing required field"));
+        }
+        return Ok(SqlValue::Null);
+    };
+    if val.is_null() {
+        if required {
+            return Err(error(StatusCode::BAD_REQUEST, "missing required field"));
+        }
+        return Ok(SqlValue::Null);
+    }
+    match ty {
+        "uuid" => {
+            let s = val
+                .as_str()
+                .filter(|s| is_uuid(s))
+                .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid uuid"))?;
+            Ok(SqlValue::Text(s.to_owned()))
+        }
+        "string" | "datetime" | "order_status" => {
+            let s = val
+                .as_str()
+                .ok_or_else(|| error(StatusCode::BAD_REQUEST, "expected string"))?;
+            if required && s.is_empty() {
+                return Err(error(StatusCode::BAD_REQUEST, "empty required field"));
+            }
+            if ty == "datetime" && s.len() != 20 {
+                return Err(error(StatusCode::BAD_REQUEST, "invalid datetime"));
+            }
+            Ok(SqlValue::Text(s.to_owned()))
+        }
+        "money" => {
+            let n = val
+                .as_i64()
+                .filter(|&n| n >= 0)
+                .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid money"))?;
+            Ok(SqlValue::Integer(n))
+        }
+        "integer" => {
+            let n = val
+                .as_i64()
+                .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid integer"))?;
+            Ok(SqlValue::Integer(n))
+        }
+        "boolean" => {
+            let b = val
+                .as_bool()
+                .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid boolean"))?;
+            Ok(SqlValue::Integer(i64::from(b)))
+        }
+        _ => Err(error(
+            StatusCode::BAD_REQUEST,
+            &format!("unsupported field type for {field}"),
+        )),
+    }
+}
+
+fn map_db_err(err: rusqlite::Error) -> Error {
+    if let rusqlite::Error::SqliteFailure(f, _) = err {
+        match f.extended_code.get() {
+            1555 | 2067 => return error(StatusCode::CONFLICT, "unique constraint violation"),
+            275 | 787 | 1299 => {
+                return error(StatusCode::BAD_REQUEST, "constraint check failed");
+            }
+            _ => {}
+        }
+    }
+    error(StatusCode::INTERNAL_SERVER_ERROR, "database error")
+}
+
+fn read_cell(row: &rusqlite::Row<'_>, idx: usize, ty: &str) -> rusqlite::Result<Value> {
+    Ok(match row.get_ref(idx)? {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(n) if ty == "boolean" => json!(n != 0),
+        ValueRef::Integer(n) => json!(n),
+        ValueRef::Real(n) => json!(n),
+        ValueRef::Text(bytes) => json!(String::from_utf8_lossy(bytes).into_owned()),
+        ValueRef::Blob(_) => Value::Null,
+    })
+}
+
+#[derive(Default, Deserialize)]
+pub struct Filter {
+    pub page: Option<u32>,
+    pub q: Option<String>,
+}
+
+pub fn list_records(app: &App, entity_name: &str, filter: Filter) -> Response {
+    let entity =
+        find_entity(entity_name).ok_or_else(|| error(StatusCode::NOT_FOUND, "unknown entity"))?;
+    let id = app.authorize(&format!("{entity_name}.list"))?;
+    let fields: Vec<(&str, &str)> = entity["fields"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str().unwrap()))
+        .collect();
+    let cols = fields
+        .iter()
+        .map(|(k, _)| format!("\"{k}\""))
+        .collect::<Vec<_>>()
+        .join(",");
+    let page = filter.page.unwrap_or(1).max(1) as i64;
+    let offset = (page - 1) * 20;
+    let query = filter.q.unwrap_or_default();
+
+    let mut clauses = vec!["\"tenant_id\" = ?1".to_string()];
+    let mut params = vec![SqlValue::Text(id.tenant.clone())];
+    if let Some(owner) = id.owner() {
+        params.push(SqlValue::Text(owner.to_owned()));
+        clauses.push(format!("\"owner_id\" = ?{}", params.len()));
+    }
+    if !query.is_empty() {
+        params.push(SqlValue::Text(format!("%{query}%")));
+        let p = params.len();
+        let searchable: Vec<String> = fields
+            .iter()
+            .filter(|(_, ty)| matches!(*ty, "string" | "uuid" | "order_status"))
+            .map(|(k, _)| format!("\"{k}\" LIKE ?{p}"))
+            .collect();
+        if !searchable.is_empty() {
+            clauses.push(format!("({})", searchable.join(" OR ")));
+        }
+    }
+    let where_sql = clauses.join(" AND ");
+    let db = app
+        .db
+        .lock()
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "lock failed"))?;
+    let total: i64 = db
+        .query_row(
+            &format!("SELECT count(*) FROM \"{entity_name}\" WHERE {where_sql}"),
+            params_from_iter(params.iter()),
+            |r| r.get(0),
+        )
+        .map_err(map_db_err)?;
+
+    let mut page_params = params;
+    page_params.push(SqlValue::Integer(21));
+    let limit_idx = page_params.len();
+    page_params.push(SqlValue::Integer(offset));
+    let offset_idx = page_params.len();
+    let mut stmt = db
+        .prepare(&format!(
+            "SELECT {cols} FROM \"{entity_name}\" WHERE {where_sql} ORDER BY \"id\" LIMIT ?{limit_idx} OFFSET ?{offset_idx}"
+        ))
+        .map_err(map_db_err)?;
+    let mut rows = stmt
+        .query_map(params_from_iter(page_params.iter()), |row| {
+            let mut obj = Map::new();
+            for (i, (k, ty)) in fields.iter().enumerate() {
+                obj.insert((*k).to_owned(), read_cell(row, i, ty)?);
+            }
+            Ok(Value::Object(obj))
+        })
+        .map_err(map_db_err)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(map_db_err)?;
+    let more = rows.len() > 20;
+    rows.truncate(20);
+    Ok(Json(json!({ "items": rows, "more": more, "total": total })))
+}
+
+pub fn create_record(app: &App, entity_name: &str, payload: Value) -> Response {
+    let entity =
+        find_entity(entity_name).ok_or_else(|| error(StatusCode::NOT_FOUND, "unknown entity"))?;
+    let id = app.authorize(&format!("{entity_name}.create"))?;
+    let obj = payload
+        .as_object()
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "expected object"))?;
+    let fields = entity["fields"].as_object().unwrap();
+    let record_id = obj
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| is_uuid(s))
+        .map(str::to_owned)
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "valid uuid id required"))?;
+
+    let mut cols = Vec::new();
+    let mut vals = Vec::new();
+    for (k, ty_val) in fields {
+        let ty = ty_val.as_str().unwrap();
+        let sql_val = match k.as_str() {
+            "id" => SqlValue::Text(record_id.clone()),
+            "tenant_id" => SqlValue::Text(id.tenant.clone()),
+            "owner_id" => SqlValue::Text(id.user.clone()),
+            _ => to_sql(k, ty, is_required(entity, k), obj.get(k))?,
+        };
+        cols.push(format!("\"{k}\""));
+        vals.push(sql_val);
+    }
+    let placeholders = (1..=vals.len())
+        .map(|i| format!("?{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let db = app
+        .db
+        .lock()
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "lock failed"))?;
+    db.execute(
+        &format!(
+            "INSERT INTO \"{entity_name}\" ({}) VALUES ({placeholders})",
+            cols.join(",")
+        ),
+        params_from_iter(vals.iter()),
+    )
+    .map_err(map_db_err)?;
+    Ok(Json(json!({ "id": record_id })))
+}
+
+pub fn update_record(app: &App, entity_name: &str, record_id: &str, payload: Value) -> Response {
+    let entity =
+        find_entity(entity_name).ok_or_else(|| error(StatusCode::NOT_FOUND, "unknown entity"))?;
+    let id = app.authorize(&format!("{entity_name}.update"))?;
+    if !is_uuid(record_id) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid uuid"));
+    }
+    let obj = payload
+        .as_object()
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "expected object"))?;
+    let fields = entity["fields"].as_object().unwrap();
+    let mut sets = Vec::new();
+    let mut vals = Vec::new();
+    for (k, ty_val) in fields {
+        if matches!(k.as_str(), "id" | "tenant_id" | "owner_id") {
+            continue;
+        }
+        if let Some(raw) = obj.get(k) {
+            let ty = ty_val.as_str().unwrap();
+            vals.push(to_sql(k, ty, is_required(entity, k), Some(raw))?);
+            sets.push(format!("\"{k}\" = ?{}", vals.len()));
+        }
+    }
+    if sets.is_empty() {
+        return Err(error(StatusCode::BAD_REQUEST, "no updatable fields"));
+    }
+    vals.push(SqlValue::Text(record_id.to_owned()));
+    let id_idx = vals.len();
+    vals.push(SqlValue::Text(id.tenant.clone()));
+    let tenant_idx = vals.len();
+    let mut where_sql = format!("\"id\" = ?{id_idx} AND \"tenant_id\" = ?{tenant_idx}");
+    if let Some(owner) = id.owner() {
+        vals.push(SqlValue::Text(owner.to_owned()));
+        where_sql.push_str(&format!(" AND \"owner_id\" = ?{}", vals.len()));
+    }
+    let db = app
+        .db
+        .lock()
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "lock failed"))?;
+    let changed = db
+        .execute(
+            &format!(
+                "UPDATE \"{entity_name}\" SET {} WHERE {where_sql}",
+                sets.join(",")
+            ),
+            params_from_iter(vals.iter()),
+        )
+        .map_err(map_db_err)?;
+    if changed == 0 {
+        return Err(error(StatusCode::NOT_FOUND, "record not found"));
+    }
+    Ok(Json(json!({ "id": record_id })))
+}
+
+pub fn delete_record(app: &App, entity_name: &str, record_id: &str) -> Response {
+    find_entity(entity_name).ok_or_else(|| error(StatusCode::NOT_FOUND, "unknown entity"))?;
+    let id = app.authorize(&format!("{entity_name}.delete"))?;
+    if !is_uuid(record_id) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid uuid"));
+    }
+    let mut vals = vec![
+        SqlValue::Text(record_id.to_owned()),
+        SqlValue::Text(id.tenant.clone()),
+    ];
+    let mut where_sql = "\"id\" = ?1 AND \"tenant_id\" = ?2".to_string();
+    if let Some(owner) = id.owner() {
+        vals.push(SqlValue::Text(owner.to_owned()));
+        where_sql.push_str(&format!(" AND \"owner_id\" = ?{}", vals.len()));
+    }
+    let db = app
+        .db
+        .lock()
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "lock failed"))?;
+    let changed = db
+        .execute(
+            &format!("DELETE FROM \"{entity_name}\" WHERE {where_sql}"),
+            params_from_iter(vals.iter()),
+        )
+        .map_err(map_db_err)?;
+    if changed == 0 {
+        return Err(error(StatusCode::NOT_FOUND, "record not found"));
+    }
+    Ok(Json(json!({ "id": record_id })))
+}
+
+pub fn router(app: App) -> Router {
+    Router::new()
+        .route("/spec", get(|| async { Json(SPEC.clone()) }))
+        .route(
+            "/permissions",
+            get(|State(app): State<App>| async move { Json(app.permissions()) }),
+        )
+        .route(
+            "/entities/{entity}",
+            get(
+                |State(app): State<App>, Path(entity): Path<String>, Query(f): Query<Filter>| async move {
+                    list_records(&app, &entity, f)
+                },
+            )
+            .post(
+                |State(app): State<App>, Path(entity): Path<String>, Json(body): Json<Value>| async move {
+                    create_record(&app, &entity, body)
+                },
+            ),
+        )
+        .route(
+            "/entities/{entity}/{id}",
+            axum::routing::put(
+                |State(app): State<App>,
+                 Path((entity, id)): Path<(String, String)>,
+                 Json(body): Json<Value>| async move {
+                    update_record(&app, &entity, &id, body)
+                },
+            )
+            .delete(
+                |State(app): State<App>, Path((entity, id)): Path<(String, String)>| async move {
+                    delete_record(&app, &entity, &id)
+                },
+            ),
+        )
+        .with_state(app)
+}

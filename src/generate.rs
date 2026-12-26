@@ -55,7 +55,84 @@ fn existing() -> Result<Files> {
     }
     Ok(old)
 }
+fn render_entities(s: &Value) -> Result<Files> {
+    let mut files = Files::new();
+    let crate_name = s["project"].as_str().unwrap().replace('-', "_");
+    files.insert("project.json".into(), serde_json::to_string_pretty(s)?);
+    files.insert(
+        "src/lib.rs".into(),
+        include_str!("../templates/entity/lib.rs").into(),
+    );
+    files.insert(
+        "src/api.rs".into(),
+        include_str!("../templates/entity/api.rs").into(),
+    );
+    files.insert(
+        "src/checks.rs".into(),
+        include_str!("../templates/entity/checks.rs").into(),
+    );
+    files.insert(
+        "src/preferences.rs".into(),
+        include_str!("../templates/src/preferences.rs").into(),
+    );
+    files.insert(
+        "src/main.rs".into(),
+        include_str!("../templates/entity/main.rs").replace("payment_demo", &crate_name),
+    );
+    for (name, contents) in [
+        (
+            "web/package.json",
+            include_str!("../templates/web/package.json"),
+        ),
+        (
+            "web/package-lock.json",
+            include_str!("../templates/web/package-lock.json"),
+        ),
+        (
+            "web/tsconfig.json",
+            include_str!("../templates/web/tsconfig.json"),
+        ),
+        (
+            "web/vite.config.js",
+            include_str!("../templates/web/vite.config.js"),
+        ),
+        (
+            "web/index.html",
+            include_str!("../templates/web/index.html"),
+        ),
+        ("web/i18n.ts", include_str!("../templates/web/i18n.ts")),
+        (
+            "web/settings.ts",
+            include_str!("../templates/web/settings.ts"),
+        ),
+        ("web/main.ts", include_str!("../templates/entity/main.ts")),
+        ("web/style.css", include_str!("../templates/web/style.css")),
+        (
+            "web/FONT-LICENSE.txt",
+            include_str!("../templates/web/FONT-LICENSE.txt"),
+        ),
+    ] {
+        files.insert(name.into(), contents.into());
+    }
+    for (name, content) in [
+        ("Cargo.toml", include_str!("../templates/Cargo.toml")),
+        ("Cargo.lock", include_str!("../templates/Cargo.lock")),
+    ] {
+        files.insert(
+            name.into(),
+            content.replace(
+                "name = \"payment-demo\"",
+                &format!("name = \"{}\"", s["project"].as_str().unwrap()),
+            ),
+        );
+    }
+    Ok(files)
+}
+
 fn render(s: &Value) -> Result<Files> {
+    if s["payments"].as_array().is_some_and(Vec::is_empty) {
+        return render_entities(s);
+    }
     let mut files = Files::new();
     files.insert("project.json".into(), serde_json::to_string_pretty(s)?);
     files.insert(

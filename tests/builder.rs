@@ -262,3 +262,106 @@ fn maintenance() {
         true
     );
 }
+
+#[test]
+fn entity_only_app() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    let spec = json!({
+        "spec_version": "0.1",
+        "project": "catalog-app",
+        "mode": "demo",
+        "database": { "driver": "sqlite" },
+        "timezone": "Asia/Taipei",
+        "currency": "TWD",
+        "money_scale": 0,
+        "entities": [
+            {
+                "id": "products",
+                "fields": {
+                    "id": "uuid",
+                    "tenant_id": "uuid",
+                    "owner_id": "uuid",
+                    "sku": "string",
+                    "name": "string",
+                    "price": "money",
+                    "stock": "integer",
+                    "active": "boolean"
+                },
+                "required": ["sku", "name", "price"],
+                "unique": ["sku"]
+            },
+            {
+                "id": "customers",
+                "fields": {
+                    "id": "uuid",
+                    "tenant_id": "uuid",
+                    "owner_id": "uuid",
+                    "email": "string",
+                    "name": "string",
+                    "lead_product_id": "uuid"
+                },
+                "required": ["email", "name"],
+                "unique": ["email"],
+                "references": { "lead_product_id": "products.id" }
+            }
+        ],
+        "payments": [],
+        "roles": {
+            "admin": {
+                "scope": "tenant",
+                "allow": [
+                    "products.list", "products.create", "products.update", "products.delete",
+                    "customers.list", "customers.create", "customers.update", "customers.delete"
+                ]
+            }
+        },
+        "reports": [],
+        "pages": [
+            {
+                "id": "catalog",
+                "title": "商品與客戶",
+                "blocks": [
+                    { "type": "data_table", "source": "products.list", "permission": "products.list" }
+                ]
+            }
+        ],
+        "runtime_mcp": { "allow": ["products.list", "customers.list"] }
+    });
+    fs::write(
+        root.join("project.json"),
+        serde_json::to_string_pretty(&spec).unwrap(),
+    )
+    .unwrap();
+    fs::write(root.join("handwritten.rs"), "// keep me").unwrap();
+
+    let diff = tool(root, "preview_diff", json!({}));
+    assert!(!diff["added"].as_array().unwrap().is_empty());
+    tool(root, "generate_code", json!({"revision": diff["revision"]}));
+
+    // Zero payment / order files or tables in pure entity app.
+    for forbidden in [
+        "generated/src/payment.rs",
+        "generated/src/revenue.rs",
+        "generated/src/export.rs",
+        "generated/src/approval.rs",
+    ] {
+        assert!(!root.join(forbidden).exists(), "unexpected {forbidden}");
+    }
+    let migration = fs::read_to_string(root.join("generated/migrations/00001.sql")).unwrap();
+    assert!(migration.contains("CREATE TABLE \"products\""));
+    assert!(migration.contains("CREATE TABLE \"customers\""));
+    assert!(migration.contains("FOREIGN KEY(\"tenant_id\",\"lead_product_id\") REFERENCES \"products\"(\"tenant_id\",\"id\")"));
+    assert!(!migration.contains("orders"));
+    assert!(!migration.contains("ledger"));
+
+    // Idempotent regeneration preserves handwritten files outside generated/.
+    let again = tool(root, "preview_diff", json!({}));
+    assert!(again["added"].as_array().unwrap().is_empty());
+    assert!(again["changed"].as_array().unwrap().is_empty());
+    assert!(again["removed"].as_array().unwrap().is_empty());
+    assert_eq!(
+        fs::read_to_string(root.join("handwritten.rs")).unwrap(),
+        "// keep me"
+    );
+}

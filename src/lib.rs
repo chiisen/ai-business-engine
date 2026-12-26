@@ -47,8 +47,76 @@ pub fn validate(s: &Value) -> Result<(), String> {
                 return Err(format!("/entities/{i}/fields/{field}: expected uuid"));
             }
         }
+        if let Some(req) = e.get("required").and_then(Value::as_array) {
+            for (j, field) in req.iter().enumerate() {
+                if e["fields"].get(string(field)).is_none() {
+                    return Err(format!("/entities/{i}/required/{j}: unknown field"));
+                }
+            }
+        }
+        if let Some(uniq) = e.get("unique").and_then(Value::as_array) {
+            for (j, item) in uniq.iter().enumerate() {
+                match item {
+                    Value::String(field) => {
+                        if e["fields"].get(field.as_str()).is_none() {
+                            return Err(format!("/entities/{i}/unique/{j}: unknown field"));
+                        }
+                    }
+                    Value::Array(cols) => {
+                        for (k, col) in cols.iter().enumerate() {
+                            if e["fields"].get(string(col)).is_none() {
+                                return Err(format!("/entities/{i}/unique/{j}/{k}: unknown field"));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         entities.insert(id, &e["fields"]);
         reads.insert(format!("{id}.list"));
+    }
+    for (i, e) in items(&s["entities"]).iter().enumerate() {
+        if let Some(refs) = e.get("references").and_then(Value::as_object) {
+            for (field, target) in refs {
+                let Some(src_ty) = e["fields"].get(field.as_str()) else {
+                    return Err(format!("/entities/{i}/references/{field}: unknown field"));
+                };
+                let spec = string(target);
+                let (target_entity, target_field) = spec.split_once('.').unwrap_or((spec, "id"));
+                let Some(target_fields) = entities.get(target_entity) else {
+                    return Err(format!("/entities/{i}/references/{field}: unknown entity"));
+                };
+                let Some(dst_ty) = target_fields.get(target_field) else {
+                    return Err(format!(
+                        "/entities/{i}/references/{field}: unknown target field"
+                    ));
+                };
+                if src_ty != dst_ty {
+                    return Err(format!(
+                        "/entities/{i}/references/{field}: type mismatch ({src_ty} vs {dst_ty})"
+                    ));
+                }
+                if target_field != "id" {
+                    let target_node = items(&s["entities"])
+                        .iter()
+                        .find(|n| n["id"] == target_entity)
+                        .unwrap();
+                    let is_unique = target_node
+                        .get("unique")
+                        .and_then(Value::as_array)
+                        .is_some_and(|arr| arr.iter().any(|u| u == target_field));
+                    if !is_unique {
+                        return Err(format!(
+                            "/entities/{i}/references/{field}: target field {target_entity}.{target_field} must be unique"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if !items(&s["payments"]).is_empty() && s.get("seed").is_none() {
+        return Err("/seed: required when payments are configured".into());
     }
     let mut actions = HashSet::new();
     for id in entities.keys() {
