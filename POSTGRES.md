@@ -15,3 +15,14 @@ SQLite STRICT 以 TEXT 保存 UUID 與 UTC，使用單一寫入者及有限鎖�
 切換前以無 SUPERUSER、無 BYPASSRLS、非資料表擁有者的專用角色建立 principals 映射，只授予所需的 SELECT 與 schema USAGE。不同租戶使用獨立資料庫角色，設定僅在交易內生效的 app.tenant。禁止讓應用角色切換至其他角色。先核對每租戶訂單、跨月淨額及權限拒絕，再切換流量。切換後如已有新寫入，須先停止並核對差異，不得直接以舊資料覆寫。
 
 `python3 postgres/check.py` 在專用測試叢集建立一次性角色與 schema，演練失敗回滾、重新匯入、同一連線跨租戶重用。測試管理帳號需 CREATE ROLE。此工具提供資料層與轉移驗證，生成的展示執行檔仍只使用 SQLite。
+
+## 唯讀伺服器模式
+
+匯出後先完成前端建置，再執行 `cargo build --features server --locked`。預設成品不含 server 功能。以 `payment-demo server` 啟動，僅提供 HTTPS GET /revenue，依幣別回傳租戶累計淨額字串。沒有交易端點。此版限 Unix 本機 PostgreSQL socket，身分由資料庫端驗證。部署時使用受保護的 socket 目錄與 peer 身分驗證，禁止信任任意本機帳號。
+
+- ABE_LISTEN 指定 IP 與連接埠。ABE_TLS_CERT、ABE_TLS_KEY 指向限制權限的 PEM 檔案。
+- ABE_PG_SOCKET、ABE_DATABASE、ABE_DB_USER 對應專用唯讀帳號，須受 ledger RLS 限制，且無寫入權。
+- ABE_ISSUER、ABE_AUDIENCE、ABE_SUBJECT、ABE_OIDC_PUBLIC_KEY 指定單一受信任身分與驗章公鑰檔。由上游 OIDC 供應商簽發 RS256 存取權杖，須含 revenue.read scope 與五分鐘內的 auth_time。輪替公鑰時需更新檔案並重啟。
+- 每個程序每分鐘上限 60 次。僅記錄操作結果，啟動錯誤不印出連線參數。未做正式 IdP 或多節點部署驗收。
+
+使用專用測試叢集與 psycopg 3.3.11、PyJWT[crypto] 2.15.1、OpenSSL 執行 `python3 postgres/server_check.py 成品路徑`，測試僅建立暫時資料庫、帳號和憑證，需測試叢集管理權限。

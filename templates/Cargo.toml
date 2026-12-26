@@ -13,3 +13,20 @@ rust_xlsxwriter = "0.107.0"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+
+[features]
+server = ["dep:jsonwebtoken", "dep:axum-server", "dep:tokio-postgres"]
+
+[dependencies.jsonwebtoken]
+version = "12"
+features = ["aws_lc_rs"]
+optional = true
+
+[dependencies.axum-server]
+version = "0.9.2"
+features = ["tls-rustls"]
+optional = true
+
+[dependencies.tokio-postgres]
+version = "0.7"
+optional = true

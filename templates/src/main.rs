@@ -1,5 +1,7 @@
 mod runtime;
 mod seed;
+#[cfg(feature = "server")]
+mod server;
 mod stdio;
 mod storage;
 use payment_demo::{
@@ -11,6 +13,15 @@ use std::sync::{Arc, Mutex};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let id = "00000000-0000-0000-0000-000000000001";
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args == ["server"] {
+        #[cfg(feature = "server")]
+        return server::start()
+            .await
+            .map_err(|_| "server unavailable; check configuration".into());
+        #[cfg(not(feature = "server"))]
+        return Err("server feature disabled".into());
+    }
+    let standalone = args == ["standalone"];
     if args == ["scenario"] {
         use payment_demo::{
             payment::{Event, refund, simulate},
@@ -59,23 +70,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             false
         }
         [] => false,
-        [s] if s == "demo" => false,
+        [s] if s == "demo" || standalone => false,
         [s] if s == "mcp" => true,
         _ => return Err("unsupported mode".into()),
     };
-    let role = match std::env::var("DEMO_ROLE") {
-        Ok(role) if role == "sales" || role == "manager" => role,
-        Err(std::env::VarError::NotPresent) if !mcp => "manager".into(),
-        _ => return Err("set DEMO_ROLE to sales or manager".into()),
+    let role = if standalone {
+        "sales".into()
+    } else {
+        match std::env::var("DEMO_ROLE") {
+            Ok(role) if role == "sales" || role == "manager" => role,
+            Err(std::env::VarError::NotPresent) if !mcp => "manager".into(),
+            _ => return Err("set DEMO_ROLE to sales or manager".into()),
+        }
     };
-    let dir = std::path::Path::new(".payment-demo");
+    let dir = std::path::Path::new(if standalone {
+        ".payment-standalone"
+    } else {
+        ".payment-demo"
+    });
+    let marker = if standalone { 0x41424553 } else { 0x41424544 };
     if !dir.exists() {
         std::fs::create_dir(dir)?;
     }
     if !dir.symlink_metadata()?.is_dir() {
         return Err("invalid demo directory".into());
     }
-    let path = dir.join("demo.sqlite");
+    let path = dir.join(if standalone {
+        "business.sqlite"
+    } else {
+        "demo.sqlite"
+    });
     if path.is_symlink() {
         return Err("invalid database path".into());
     }
@@ -84,7 +108,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             &path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )?;
-        if check.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? != 0x41424544 {
+        if check.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? != marker {
             return Err("not a demo database".into());
         }
     }
@@ -105,8 +129,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let mut db = open(&path)?;
-    db.pragma_update(None, "application_id", 0x41424544)?;
-    seed::seed(&mut db, &payment_demo::api::SPEC["seed"])?;
+    db.pragma_update(None, "application_id", marker)?;
+    if !standalone {
+        seed::seed(&mut db, &payment_demo::api::SPEC["seed"])?;
+    }
     if args.len() == 2 {
         return storage::maintain(&mut db, &path, &args[1]);
     }

@@ -108,3 +108,16 @@ with tempfile.TemporaryDirectory() as tmp:
             notices=[f"{p['name']} {p['version']} {p['license']}" for p in meta['packages'] if p['source']]
             z.writestr('THIRD-PARTY.txt','Vue 3.5.48 MIT\nNoto Sans TC OFL-1.1\n'+'\n'.join(sorted(notices)))
         Path(package+'.sha256').write_text(sha256(archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
+    assert subprocess.run([binary,'server'],cwd=root,capture_output=True).returncode!=0
+    with subprocess.Popen([binary,'standalone'],cwd=root,stderr=subprocess.PIPE,text=True) as single:
+        try:
+            assert single.stderr.readline().startswith('http://127.0.0.1:')
+        finally:
+            single.terminate()
+    standalone=root/'.payment-standalone/business.sqlite'
+    db=sqlite3.connect(standalone)
+    assert db.execute('SELECT count(*) FROM orders').fetchone()==(0,)
+    db.close()
+    import shutil
+    shutil.copyfile(root/'.payment-demo/demo.sqlite',standalone)
+    assert subprocess.run([binary,'standalone'],cwd=root,capture_output=True,timeout=10).returncode!=0
