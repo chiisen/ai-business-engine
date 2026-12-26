@@ -43,6 +43,14 @@ pub const TEMPLATES: &[Template] = &[
         summary_en: "Connect suppliers, purchase/sales orders, and stock ledger with draft isolation, atomic posting, reversal, and rollback.",
         raw: include_str!("../examples/erp.json"),
     },
+    Template {
+        id: "hr-app",
+        name_zh: "人事與員工名冊",
+        name_en: "HR & Employee Directory",
+        summary_zh: "管理部門、唯一員工編號、職務與到離職歷程，落實角色欄位權限與跨部門隔離（不含薪資計算）。",
+        summary_en: "Manage departments, unique employee codes, roles, and active/terminated history with scoped access (no payroll).",
+        raw: include_str!("../examples/hr.json"),
+    },
 ];
 
 pub fn find(id: &str) -> Result<(&'static Template, Value)> {

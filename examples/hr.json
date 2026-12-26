@@ -1,0 +1,71 @@
+{
+  "spec_version": "0.1",
+  "project": "hr-app",
+  "mode": "demo",
+  "database": { "driver": "sqlite" },
+  "timezone": "Asia/Taipei",
+  "currency": "TWD",
+  "money_scale": 0,
+  "entities": [
+    {
+      "id": "departments",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "code": "string",
+        "name": "string"
+      },
+      "required": ["code", "name"],
+      "unique": ["code"]
+    },
+    {
+      "id": "employees",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "department_id": "uuid",
+        "employee_code": "string",
+        "name": "string",
+        "title": "string",
+        "status": "string",
+        "hired_at": "datetime",
+        "left_at": "datetime"
+      },
+      "required": ["department_id", "employee_code", "name", "title", "status", "hired_at"],
+      "unique": ["employee_code"],
+      "references": { "department_id": "departments.id" }
+    }
+  ],
+  "payments": [],
+  "roles": {
+    "employee": {
+      "scope": "owned",
+      "allow": ["employees.list"]
+    },
+    "manager": {
+      "scope": "tenant",
+      "allow": ["departments.list", "employees.list"]
+    },
+    "hr": {
+      "scope": "tenant",
+      "allow": [
+        "departments.list", "departments.create", "departments.update",
+        "employees.list", "employees.create", "employees.update"
+      ]
+    }
+  },
+  "reports": [],
+  "pages": [
+    {
+      "id": "hr",
+      "title": "人事與名冊",
+      "blocks": [
+        { "type": "data_table", "source": "departments.list", "permission": "departments.list" },
+        { "type": "data_table", "source": "employees.list", "permission": "employees.list" }
+      ]
+    }
+  ],
+  "runtime_mcp": { "allow": ["employees.list"] }
+}
