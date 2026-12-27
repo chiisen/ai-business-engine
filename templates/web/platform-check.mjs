@@ -126,10 +126,17 @@ try {
   assert.equal(await page.getByLabel('首頁標題（project.json）').inputValue(), '金流管理')
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 
-  // Studio: reorder, binding change, live diff, cancel, save, reload
+  // Studio: reorder (drag at 360px + keyboard), binding change, live diff, cancel, save, reload
   await page.getByRole('button', {name: 'Studio'}).click()
   await page.getByRole('heading', {level: 1, name: 'Studio'}).waitFor()
   const blockRows = page.locator('#studio-blocks li')
+  const handles = page.locator('#studio-blocks [draggable=true]')
+  await handles.nth(1).dragTo(handles.nth(2))
+  assert.ok((await blockRows.nth(1).innerText()).includes('每日趨勢'))
+  await page.locator('#studio-diff').filter({hasText: 'line_chart'}).waitFor()
+  await page.getByRole('button', {name: '取消變更'}).click()
+  await page.getByText('已還原未儲存的積木變更。').waitFor()
+  assert.ok((await blockRows.nth(1).innerText()).includes('統計卡片'))
   await blockRows.nth(1).getByRole('button', {name: '下移'}).click()
   assert.ok((await blockRows.nth(1).innerText()).includes('每日趨勢'))
   await page.locator('#studio-diff').filter({hasText: 'line_chart'}).waitFor()

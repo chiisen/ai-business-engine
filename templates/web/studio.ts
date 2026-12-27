@@ -26,9 +26,8 @@ export function editor(){
     h('h2',t('blocks')),
     ...blocks.value.map((b:Block,i)=>{
       const name = types.has(b.type) ? t(b.type as Message) : b.type
-      return h('article',{draggable:true,onDragstart:()=>source=i,
-        onDragover:(e:Event)=>e.preventDefault(),onDrop:()=>move(source,i)},[
-        h('strong',name),
+      return h('article',{onDragover:(e:Event)=>e.preventDefault(),onDrop:()=>move(source,i)},[
+        h('strong',{draggable:true,style:{cursor:'grab'},onDragstart:()=>source=i},name),
         b.bind?h('select',{'aria-label':t('binding',{block:name}),value:b.bind,onChange:(e:Event)=>b.bind=(e.target as HTMLSelectElement).value},
           (['net','captured','refunded'] as const).map(key=>h('option',{value:'revenue.'+key},t(key==='refunded'?'refund':key)))):null,
         h('button',{disabled:i===0,onClick:()=>move(i,i-1)},t('moveUp')),

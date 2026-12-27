@@ -2,7 +2,7 @@ import {chromium} from '@playwright/test'
 import assert from 'node:assert/strict'
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
 try{
- const page=await browser.newPage()
+ const page=await browser.newPage({viewport:{width:360,height:780}})
  page.setDefaultTimeout(6000)
  await page.goto(process.argv[2])
  await page.locator('html[lang=zh-TW]').waitFor({state:'attached'})
@@ -11,7 +11,6 @@ try{
  assert.ok((await editor.nth(1).innerText()).includes('每日趨勢'))
  await page.getByLabel('統計卡片資料').selectOption('revenue.captured')
  const originalOrder=await editor.allTextContents()
- await page.setViewportSize({width:360,height:780})
  await page.getByRole('button',{name:'系統設定'}).click()
  const saved=page.waitForResponse(r=>r.url().endsWith('/preferences')&&r.request().method()==='POST')
  await page.getByLabel('語言').selectOption('en')

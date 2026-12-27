@@ -908,11 +908,12 @@ function renderStudio() {
   preview.textContent = '';
   state.studio_blocks.forEach((b, i) => {
     const li = document.createElement('li');
-    li.draggable = true;
-    li.addEventListener('dragstart', () => { state.studio_drag = i; });
     li.addEventListener('dragover', e => e.preventDefault());
     li.addEventListener('drop', () => moveStudioBlock(state.studio_drag, i));
     const name = document.createElement('strong');
+    name.draggable = true;
+    name.style.cursor = 'grab';
+    name.addEventListener('dragstart', () => { state.studio_drag = i; });
     name.textContent = tr('blk_' + b.type) || b.type;
     const actions = document.createElement('div');
     actions.className = 'actions';
