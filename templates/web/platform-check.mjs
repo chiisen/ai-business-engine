@@ -126,11 +126,23 @@ try {
   assert.equal(await page.getByLabel('首頁標題（project.json）').inputValue(), '金流管理')
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 
-  // Studio: reorder (drag at 360px + keyboard), binding change, live diff, cancel, save, reload
+  // Studio: reorder (mouse drag + touch drag at 360px + keyboard), binding change, live diff, cancel, save, reload
   await page.getByRole('button', {name: 'Studio'}).click()
   await page.getByRole('heading', {level: 1, name: 'Studio'}).waitFor()
   const blockRows = page.locator('#studio-blocks li')
   const handles = page.locator('#studio-blocks [draggable=true]')
+  await handles.nth(1).dragTo(handles.nth(2))
+  assert.ok((await blockRows.nth(1).innerText()).includes('每日趨勢'))
+  // Touch pointer drag (matches DevTools 360px mobile emulation & real touch screens)
+  await page.evaluate(() => {
+    const els = document.querySelectorAll('#studio-blocks strong')
+    const r1 = els[1].getBoundingClientRect()
+    const r2 = els[2].getBoundingClientRect()
+    els[1].dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, pointerType: 'touch', clientX: r1.left + r1.width / 2, clientY: r1.top + r1.height / 2}))
+    window.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, cancelable: true, pointerType: 'touch', clientX: r2.left + r2.width / 2, clientY: r2.top + r2.height / 2}))
+    window.dispatchEvent(new PointerEvent('pointerup', {bubbles: true, cancelable: true, pointerType: 'touch', clientX: r2.left + r2.width / 2, clientY: r2.top + r2.height / 2}))
+  })
+  assert.ok((await blockRows.nth(1).innerText()).includes('統計卡片'))
   await handles.nth(1).dragTo(handles.nth(2))
   assert.ok((await blockRows.nth(1).innerText()).includes('每日趨勢'))
   await page.locator('#studio-diff').filter({hasText: 'line_chart'}).waitFor()

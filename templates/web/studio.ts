@@ -21,13 +21,32 @@ async function save(){
     status.value='specError'
   }
 }
+function touchDrag(i:number){
+  return (e:PointerEvent)=>{
+    if(e.pointerType==='mouse')return
+    e.preventDefault()
+    source=i
+    const onMove=(ev:PointerEvent)=>ev.preventDefault()
+    const onUp=(ev:PointerEvent)=>{
+      window.removeEventListener('pointermove',onMove)
+      window.removeEventListener('pointerup',onUp)
+      window.removeEventListener('pointercancel',onUp)
+      const hit=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('article[data-block-index]') as HTMLElement|null
+      move(source,hit?Number(hit.dataset.blockIndex):-1)
+      source=-1
+    }
+    window.addEventListener('pointermove',onMove,{passive:false})
+    window.addEventListener('pointerup',onUp)
+    window.addEventListener('pointercancel',onUp)
+  }
+}
 export function editor(){
   return h('section',[
     h('h2',t('blocks')),
     ...blocks.value.map((b:Block,i)=>{
       const name = types.has(b.type) ? t(b.type as Message) : b.type
-      return h('article',{onDragover:(e:Event)=>e.preventDefault(),onDrop:()=>move(source,i)},[
-        h('strong',{draggable:true,style:{cursor:'grab'},onDragstart:()=>source=i},name),
+      return h('article',{'data-block-index':String(i),onDragover:(e:Event)=>e.preventDefault(),onDrop:()=>move(source,i)},[
+        h('strong',{draggable:true,style:{cursor:'grab',touchAction:'none',userSelect:'none'},onDragstart:()=>source=i,onPointerdown:touchDrag(i)},name),
         b.bind?h('select',{'aria-label':t('binding',{block:name}),value:b.bind,onChange:(e:Event)=>b.bind=(e.target as HTMLSelectElement).value},
           (['net','captured','refunded'] as const).map(key=>h('option',{value:'revenue.'+key},t(key==='refunded'?'refund':key)))):null,
         h('button',{disabled:i===0,onClick:()=>move(i,i-1)},t('moveUp')),
