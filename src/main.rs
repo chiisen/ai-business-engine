@@ -255,6 +255,14 @@ fn lock_spec() -> Result<fs::File> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
+        [flag] if flag == "--version" || flag == "-V" => {
+            println!(
+                "business-engine {} ({})",
+                env!("CARGO_PKG_VERSION"),
+                env!("ABE_GIT_SHA")
+            );
+            Ok(())
+        }
         [] => platform::serve(),
         [cmd] if cmd == "platform" => platform::serve(),
         [cmd] if cmd == "studio" => generate::studio(),

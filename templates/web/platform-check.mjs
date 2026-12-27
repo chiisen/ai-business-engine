@@ -127,15 +127,16 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 
   // Studio: reorder (mouse drag + touch drag at 360px + keyboard), binding change, live diff, cancel, save, reload
+  await page.locator('#brand-version').filter({hasText: /v0\.1\.0 \(/}).waitFor()
   await page.getByRole('button', {name: 'Studio'}).click()
   await page.getByRole('heading', {level: 1, name: 'Studio'}).waitFor()
   const blockRows = page.locator('#studio-blocks li')
-  const handles = page.locator('#studio-blocks [draggable=true]')
+  const handles = page.locator('#studio-blocks [data-drag-handle]')
   await handles.nth(1).dragTo(handles.nth(2))
   assert.ok((await blockRows.nth(1).innerText()).includes('每日趨勢'))
-  // Touch pointer drag (matches DevTools 360px mobile emulation & real touch screens)
+  // Real touch pointer drag (matches DevTools 360px mobile emulation & real touch screens)
   await page.evaluate(() => {
-    const els = document.querySelectorAll('#studio-blocks strong')
+    const els = document.querySelectorAll('#studio-blocks [data-drag-handle]')
     const r1 = els[1].getBoundingClientRect()
     const r2 = els[2].getBoundingClientRect()
     els[1].dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, pointerType: 'touch', clientX: r1.left + r1.width / 2, clientY: r1.top + r1.height / 2}))

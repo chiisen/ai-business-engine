@@ -25,6 +25,7 @@
 - #50 區隔打包 `ai-business-engine` 平台與 `payment-demo` 展示成品（含 `LAUNCH.txt`、`THIRD-PARTY.txt`、`Cargo.lock` 與 SHA-256），新增重啟保留檢查與缺少 `cargo`/`npm` 工具鏈提示。
 - 修正 Studio 在 360px 窄螢幕下拖拽積木列中心點命中換行 `<select>` 的問題，改由標題把手持拖（`draggable="true"`）。
 - 補上 Studio 觸控拖拽（Pointer Events `touch` + `touch-action: none`），修正 DevTools 360px 行動裝置模擬與觸控螢幕無法拖拽排序的問題。
+- 新增 `business-engine --version`、啟動版本輸出與平台頁首版本／commit 顯示（`build.rs`），並將 Studio 拖拽改為統一 Pointer Events 搭配 `⋮⋮` 把手樣式。
 
 - #1 新增 0.1 版 JSON Schema、Rust 規格驗證入口及模擬金流規格回歸測試。
 - #2 新增專案 CLI、Builder MCP 與規格整批試算及原子替換。

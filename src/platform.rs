@@ -174,6 +174,8 @@ fn state_json(db: &Connection, default_root: &Path) -> Result<Value> {
         item["available"] = json!(ok);
     }
     Ok(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "commit": env!("ABE_GIT_SHA"),
         "preferences": preferences,
         "current_project": current_project,
         "current_spec": current_spec,
@@ -1183,6 +1185,11 @@ pub fn serve() -> Result<()> {
     let host = listener.local_addr()?.to_string();
     let origin = format!("http://{host}");
     eprintln!("{origin}");
+    eprintln!(
+        "business-engine v{} ({})",
+        env!("CARGO_PKG_VERSION"),
+        env!("ABE_GIT_SHA")
+    );
     browse(&origin);
     for incoming in listener.incoming() {
         let mut stream = match incoming {
