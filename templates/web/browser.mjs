@@ -28,13 +28,65 @@ async function check() {
  assert.equal((await fetch(endpoint+'/orders')).status,403)
  assert.equal((await fetch(endpoint+'/',{headers:{Origin:'https://other.invalid'}})).status,403)
  assert.equal(await page.evaluate(async()=> (await fetch('/orders',{method:'POST'})).status),403)
- await page.clock.setFixedTime(new Date('2026-01-31T15:59:00Z'))
+ await page.clock.install({time:new Date('2026-01-31T15:59:00Z')})
  await page.getByRole('button',{name:'模擬付款'}).first().click()
  await page.getByRole('button',{name:'退款'}).first().waitFor()
- await page.clock.setFixedTime(new Date('2026-01-31T16:01:00Z'))
- page.on('dialog',async d=>{if(d.type()==='prompt')await d.accept('300');else await d.accept()})
- await page.getByRole('button',{name:'退款'}).first().click()
+ await page.clock.pauseAt(new Date('2026-01-31T16:01:00Z'))
+ const order=page.locator('article').first()
+ const refund=order.getByRole('button',{name:'退款',exact:true})
+ let confirmRefund=false
+ let refundAmount='300'
+ let refundPosts=0
+ page.on('dialog',async d=>{
+   if(d.type()==='prompt')await d.accept(refundAmount)
+   else if(confirmRefund)await d.accept()
+   else await d.dismiss()
+ })
+ page.on('request',r=>{
+   if(r.method()==='POST'&&new URL(r.url()).pathname==='/refund')refundPosts++
+ })
+ await refund.click()
+ assert.equal(refundPosts,0)
+ confirmRefund=true
+ let recordRefund, failRefund
+ const recordedRefund=new Promise((resolve,reject)=>{recordRefund=resolve;failRefund=reject})
+ let releaseResponse
+ const heldResponse=new Promise(resolve=>releaseResponse=resolve)
+ const holdResponse=async route=>{
+   const result=await route.fetch({timeout:5000}).catch(failRefund)
+   if(!result){await route.abort();return}
+   recordRefund({status:result.status(),key:route.request().postDataJSON().key})
+   await heldResponse
+   await route.abort().catch(()=>{})
+ }
+ await page.route('**/refund',holdResponse)
+ await refund.click()
+ const recorded=await recordedRefund
+ assert.equal(recorded.status,200)
+ await page.getByText('載入中…',{exact:true}).waitFor()
+ await page.clock.runFor(9999)
+ assert.equal(await page.getByText('載入中…',{exact:true}).count(),1)
+ await page.clock.runFor(1)
+ await page.getByRole('status').filter({hasText:'待確認，請勿重複操作'}).waitFor()
+ assert.equal(await refund.count(),0)
+ assert.equal(refundPosts,1)
+ const statusUrl='/refund/'+recorded.key
+ const checked=page.waitForResponse(r=>new URL(r.url()).pathname===statusUrl)
+ await order.getByRole('button',{name:'查詢退款結果'}).click()
+ const result=await checked
+ assert.equal(result.request().method(),'GET')
+ assert.deepEqual(await result.json(),{state:'success'})
+ await page.getByRole('status').filter({hasText:'交易已完成'}).waitFor()
  await page.getByText('部分退款').waitFor()
+ assert.equal(refundPosts,1)
+ releaseResponse()
+ await page.unroute('**/refund',holdResponse)
+ refundAmount='901'
+ await refund.click()
+ await page.getByRole('status').filter({hasText:'交易未完成'}).waitFor()
+ assert.equal(await page.getByRole('status').filter({hasText:'交易已完成'}).count(),0)
+ assert.equal(refundPosts,2)
+ await page.clock.resume()
  await page.getByLabel('起日').fill('2026-01-31')
  await page.getByLabel('迄日（不含）').fill('2026-02-02')
  await page.getByText('查詢營收',{exact:true}).click()

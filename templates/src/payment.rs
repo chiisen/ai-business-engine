@@ -1,5 +1,9 @@
 use super::api::*;
-use axum::{Json, http::StatusCode};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::json;
@@ -21,6 +25,21 @@ pub fn simulate(app: &App, e: Event) -> Response {
 }
 pub fn refund(app: &App, e: Event) -> Response {
     apply(app, e, true)
+}
+pub async fn refund_status(State(app): State<App>, Path(key): Path<String>) -> Response {
+    let identity = app.authorize("checkout.refund_mock")?;
+    if key.is_empty() || key.len() > 128 {
+        return Err(error(StatusCode::BAD_REQUEST));
+    }
+    let internal = || error(StatusCode::INTERNAL_SERVER_ERROR);
+    let db = app.db.lock().map_err(|_| internal())?;
+    let state: String = db.query_row(
+        "SELECT a.state FROM attempts a JOIN orders o ON o.id=a.order_id AND o.tenant_id=a.tenant_id
+         WHERE a.tenant_id=?1 AND (?2 IS NULL OR o.owner_id=?2) AND a.request_key=?3 AND a.kind='refunded'",
+        params![identity.tenant, identity.owner(), key],
+        |row| row.get(0),
+    ).optional().map_err(|_| internal())?.ok_or_else(|| error(StatusCode::NOT_FOUND))?;
+    Ok(Json(json!({"state": state})))
 }
 fn apply(app: &App, e: Event, refund: bool) -> Response {
     let identity = app.authorize(if refund {

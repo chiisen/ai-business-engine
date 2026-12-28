@@ -9,6 +9,27 @@ import './style.css'
 
 const statuses = new Set<string>(['paid','pending','failed','unknown','partially_refunded','refunded'])
 const button = (label:string, onClick:()=>void, disabled=false) => h('button',{type:'button',onClick,disabled},label)
+const refundTimeoutMs = 10_000
+const checkoutHeaders = {'Content-Type':'application/json','X-Demo-Request':'1'}
+type TradeState = 'success' | 'failed' | 'unknown'
+const tradeNotice = {success:'tradeDone',failed:'tradeFailed',unknown:'tradeUnknown'} as const
+
+async function refundState(url:string, body?:string):Promise<TradeState> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), refundTimeoutMs)
+  try {
+    const result = await fetch(url,{method:body===undefined?'GET':'POST',headers:checkoutHeaders,body,cache:'no-store',signal:controller.signal})
+    if (result.ok) {
+      const {state} = await result.json()
+      if (state==='success'||state==='failed') return state
+    }
+    if (body!==undefined&&result.status>=400&&result.status<500&&result.status!==408) return 'failed'
+  } catch {
+    // 瀏覽器中止或遺失回應時，後端可能已完成退款，須以原請求鍵查證。
+  } finally {clearTimeout(timeout)}
+  return 'unknown'
+}
+
 createApp({
   setup(){
     const renderSettings = settings()
@@ -33,21 +54,52 @@ createApp({
     const can = (op:string) => permissions.value.includes('orders.'+op)
     const notice=ref<Message>()
     const refresh=ref(0)
+    const pendingRefunds = ref(new Map<string,string>())
+    async function updateAfterTrade(state:TradeState) {
+      notice.value=tradeNotice[state]
+      await load(page.value)
+      refresh.value++
+    }
+    async function checkRefund(order:string) {
+      const key=pendingRefunds.value.get(order)
+      if (busy.value||!key) return
+      busy.value=true
+      const state=await refundState('/refund/'+encodeURIComponent(key))
+      if (state==='unknown') {
+        notice.value='tradeUnknown'
+        busy.value=false
+        return
+      }
+      pendingRefunds.value.delete(order)
+      await updateAfterTrade(state)
+    }
     async function trade(o:Order,refund=false){
+      if (busy.value||refund&&pendingRefunds.value.has(o.id)) return
       const amount=refund?Number(prompt(t('refundAmount'))):o.amount
       if(!Number.isSafeInteger(amount)||amount<=0)return
       if(refund&&!confirm(t('confirmRefund',{id:o.id,amount:number(amount)})))return
       const key=crypto.randomUUID()
+      const body=JSON.stringify({order:o.id,key,event:key,amount,currency:o.currency,outcome:'success',
+        time:new Date().toISOString().slice(0,19)+'Z'})
+      notice.value=undefined
       busy.value=true
+      if (refund) {
+        const state=await refundState('/refund',body)
+        if (state==='unknown') {
+          pendingRefunds.value.set(o.id,key)
+          notice.value='tradeUnknown'
+          busy.value=false
+          return
+        }
+        await updateAfterTrade(state)
+        return
+      }
+      let state:TradeState='unknown'
       try {
-        const result=await fetch(refund?'/refund':'/simulate',{method:'POST',
-          headers:{'Content-Type':'application/json','X-Demo-Request':'1'},
-          body:JSON.stringify({order:o.id,key,event:key,amount,currency:o.currency,outcome:'success',
-            time:new Date().toISOString().slice(0,19)+'Z'})})
-        notice.value=result.ok?'tradeDone':'tradeFailed'
-      } catch {notice.value='tradeUnknown'}
-      await load(page.value)
-      refresh.value++
+        const result=await fetch('/simulate',{method:'POST',headers:checkoutHeaders,body})
+        state=result.ok?'success':'failed'
+      } catch {}
+      await updateAfterTrade(state)
     }
     let applied = ''
     async function load(target:number){
@@ -89,7 +141,11 @@ createApp({
           h('div',[h('strong',o.id),h('time',{datetime:o.created_at},date(o.created_at))]),
           h('span',statuses.has(o.status)?t(o.status as Message):o.status),h('b',money(o.amount)),
           permissions.value.includes('checkout.simulate')&&o.status==='pending'?button(t('simulate'),()=>trade(o)):null,
-          permissions.value.includes('checkout.refund_mock')&&['paid','partially_refunded'].includes(o.status)?button(t('refund'),()=>trade(o,true)):null,
+          permissions.value.includes('checkout.refund_mock')
+            ? pendingRefunds.value.has(o.id)
+              ? button(t('checkRefund'),()=>checkRefund(o.id))
+              : ['paid','partially_refunded'].includes(o.status)?button(t('refund'),()=>trade(o,true)):null
+            : null,
           can('update')&&o.status==='pending'?edit(o.id):null,
           can('delete')&&o.status==='pending'?button(t('remove'),async()=>{
             if(confirm(t('confirmRemove')))try{await request('/orders/'+encodeURIComponent(o.id),'DELETE');await load(1)}catch{failure.value=true}

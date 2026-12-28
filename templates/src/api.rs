@@ -181,10 +181,12 @@ pub fn router(app: App) -> Router {
         );
     }
     if enabled("checkout.refund_mock") {
-        router = router.route(
-            "/refund",
-            post(|State(a): State<App>, Json(e)| async move { super::payment::refund(&a, e) }),
-        );
+        router = router
+            .route(
+                "/refund",
+                post(|State(a): State<App>, Json(e)| async move { super::payment::refund(&a, e) }),
+            )
+            .route("/refund/{key}", get(super::payment::refund_status));
     }
     if enabled("orders.list") {
         router = router.route("/orders", get(list));

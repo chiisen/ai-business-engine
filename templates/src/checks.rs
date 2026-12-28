@@ -322,6 +322,24 @@ fn refunds() {
     );
 }
 
+#[tokio::test]
+async fn refund_status_requires_authorized_refund_key() {
+    use super::payment::{refund, simulate};
+    let mut app = checkout();
+    if app.authorize("checkout.refund_mock").is_err() || app.authorize("checkout.simulate").is_err()
+    {
+        return;
+    }
+    simulate(&app, event("pay", "success")).unwrap();
+    refund(&app, refund_event("refund", 1200, "success")).unwrap();
+    assert_eq!(send(&app, "GET", "/refund/refund", "").await, 200);
+    assert_eq!(send(&app, "GET", "/refund/pay", "").await, 404);
+    app.identity.as_mut().unwrap().tenant = "other".into();
+    assert_eq!(send(&app, "GET", "/refund/refund", "").await, 404);
+    app.identity = None;
+    assert_eq!(send(&app, "GET", "/refund/refund", "").await, 403);
+}
+
 #[test]
 fn export_denied() {
     let a = app("sales");
