@@ -130,6 +130,7 @@ try {
   await page.locator('#brand-version').filter({hasText: /v0\.1\.0 \(/}).waitFor()
   await page.getByRole('button', {name: 'Studio'}).click()
   await page.getByRole('heading', {level: 1, name: 'Studio'}).waitFor()
+  await page.locator('#studio-preview > *').first().waitFor()
   const blockRows = page.locator('#studio-blocks li')
   const handles = page.locator('#studio-blocks [data-drag-handle]')
   await handles.nth(1).dragTo(handles.nth(2))
@@ -262,6 +263,7 @@ try {
   await page.getByRole('button', {name: '發布'}).click()
   await page.getByRole('heading', {level: 1, name: '發布'}).waitFor()
   await page.locator('#rel-gate-info').filter({hasText: 'linux-x64'}).waitFor()
+  await page.locator('#rel-status.error').filter({hasText: 'install Rust cargo and Node.js npm'}).waitFor()
   assert.equal(await page.getByRole('button', {name: '申請發布'}).isDisabled(), true)
   assert.equal((await fetch(endpoint + '/api/projects/release', {
     method: 'POST',

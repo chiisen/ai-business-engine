@@ -22,7 +22,7 @@
 - #47 新增「進銷存 ERP」範本（`examples/erp.json`）與草稿隔離、原子收出貨、沖銷追溯、重試防護與庫存不足整單回滾測試。
 - #48 新增「人事與員工名冊」範本（`examples/hr.json`）與唯一員工編號、離職歷程保留、角色欄位權限及跨部門隔離測試。
 - #49 新增「預約管理」範本（`examples/booking.json`）與台北跨日邊界、相鄰時段、改期失敗保留原時段、取消釋出與並行搶單互斥測試。
-- #50 區隔打包 `ai-business-engine` 平台與 `payment-demo` 展示成品（含 `LAUNCH.txt`、`THIRD-PARTY.txt`、`Cargo.lock` 與 SHA-256），新增重啟保留檢查與缺少 `cargo`/`npm` 工具鏈提示。
+- #50 區隔打包 `ai-business-engine` 平台與 `payment-demo` 展示成品（含 `LAUNCH.txt`、`THIRD-PARTY.txt`、`Cargo.lock` 與 SHA-256），原生驗收解壓兩份 ZIP 執行，檢查無 AI 金鑰的專案預覽、重啟保留與缺少 `cargo`/`npm` 的安裝提示。
 - 修正 Studio 在 360px 窄螢幕下拖拽積木列中心點命中換行 `<select>` 的問題，改由標題把手持拖（`draggable="true"`）。
 - 補上 Studio 觸控拖拽（Pointer Events `touch` + `touch-action: none`），修正 DevTools 360px 行動裝置模擬與觸控螢幕無法拖拽排序的問題。
 - 新增 `business-engine --version`、啟動版本輸出與平台頁首版本／commit 顯示（`build.rs`），並將 Studio 拖拽改為統一 Pointer Events 搭配 `⋮⋮` 把手樣式。
