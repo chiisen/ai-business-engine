@@ -10,7 +10,7 @@ TABLES = {
     'orders':'id,tenant_id,owner_id,amount,currency,status,created_at',
     'ledger':'tenant_id,order_id,transaction_id,kind,amount,currency,occurred_at',
     'attempts':'tenant_id,request_key,order_id,kind,amount,currency,state',
-    'notifications':'tenant_id,event,request_key',
+    'notifications':'tenant_id,event,request_key,occurred_at,outcome',
 }
 
 def migrate(pg):
@@ -40,7 +40,9 @@ def transfer(source,backup,pg):
                     raise ValueError('destination must be empty')
                 names=columns.split(',')
                 actual={c[1] for c in snapshot.execute(f'PRAGMA table_info({table})')}
-                if set(names)!=actual:
+                if table=='notifications' and actual==set(names[:-2]):
+                    columns=','.join(names[:-2])
+                elif set(names)!=actual:
                     raise ValueError('unsupported source schema')
                 with pg.cursor().copy(sql.SQL(f'COPY {table} ({columns}) FROM STDIN')) as copy:
                     for row in snapshot.execute(f'SELECT {columns} FROM {table}'):

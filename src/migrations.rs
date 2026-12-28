@@ -266,6 +266,18 @@ pub fn generate(spec: &Value, old: &Files, files: &mut Files) -> Result<()> {
         files.insert(name.clone(), sql);
         paths.push(name);
     }
+    // 維持第一版遷移內容，既有成品以 user_version 辨識是否還要補上通知欄位。
+    if !paths
+        .iter()
+        .any(|p| files[p].contains("ALTER TABLE notifications ADD COLUMN outcome"))
+    {
+        let name = format!("migrations/{:05}.sql", paths.len() + 1);
+        files.insert(
+            name.clone(),
+            include_str!("../templates/notification_events.sql").into(),
+        );
+        paths.push(name);
+    }
     let imports = paths
         .iter()
         .map(|p| format!("include_str!(\"../{p}\")"))
@@ -289,6 +301,7 @@ mod tests {
             business_engine::parse(include_str!("../examples/payment-demo.json")).unwrap();
         let mut old = Files::new();
         generate(&spec, &Files::new(), &mut old).unwrap();
+        let notification_migration = old.remove("migrations/00002.sql").unwrap();
         old.insert("project.json".into(), spec.to_string());
         let d = tempfile::tempdir().unwrap();
         let file = d.path().join("db");
@@ -303,14 +316,42 @@ mod tests {
         assert!(insert().is_err());
         db.execute("INSERT INTO tenants VALUES(?)", [id]).unwrap();
         insert().unwrap();
+        db.execute(
+            "INSERT INTO attempts VALUES(?1,'payment',?1,'captured',1200,'TWD','unknown')",
+            [id],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO notifications VALUES(?,'legacy','payment')",
+            [id],
+        )
+        .unwrap();
         drop(db);
         spec["entities"][0]["fields"]["active"] = json!("boolean");
         let mut new = Files::new();
         generate(&spec, &old, &mut new).unwrap();
         assert_eq!(new["migrations/00001.sql"], old["migrations/00001.sql"]);
+        assert_eq!(new["migrations/00003.sql"], notification_migration);
         let db = Connection::open(file).unwrap();
         db.pragma_update(None, "foreign_keys", true).unwrap();
-        db.execute_batch(&new["migrations/00002.sql"]).unwrap();
+        for path in ["migrations/00002.sql", "migrations/00003.sql"] {
+            db.execute_batch(&new[path]).unwrap();
+        }
+        assert_eq!(
+            db.query_row(
+                "SELECT request_key,occurred_at,outcome FROM notifications WHERE event='legacy'",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                }
+            )
+            .unwrap(),
+            ("payment".into(), None, None)
+        );
         db.execute("UPDATE orders SET active=1", []).unwrap();
         let row: (String, i64, bool, String) = db
             .query_row("SELECT id,amount,active,created_at FROM orders", [], |r| {
@@ -332,6 +373,10 @@ mod tests {
             );
         }
         new.insert("project.json".into(), spec.to_string());
+        let mut regenerated = Files::new();
+        generate(&spec, &new, &mut regenerated).unwrap();
+        assert!(!regenerated.contains_key("migrations/00004.sql"));
+        assert_eq!(regenerated["migrations/00003.sql"], notification_migration);
         spec["entities"][0]["fields"]
             .as_object_mut()
             .unwrap()

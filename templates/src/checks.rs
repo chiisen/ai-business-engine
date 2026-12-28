@@ -322,6 +322,126 @@ fn refunds() {
     );
 }
 
+#[test]
+fn checkout_event_replay() {
+    use super::payment::{Event, refund, simulate};
+    let app = checkout();
+    if app.authorize("checkout.simulate").is_err() || app.authorize("checkout.refund_mock").is_err()
+    {
+        return;
+    }
+    let other_order = "00000000-0000-0000-0000-000000000002";
+    app.db.lock().unwrap().execute("INSERT INTO orders(id,tenant_id,owner_id,amount,status,created_at) VALUES(?1,?2,?2,1200,'pending','2026-01-31T15:00:00Z')", [other_order, ID]).unwrap();
+    let earlier = "2026-01-31T15:50:00Z";
+    for (is_refund, key) in [(false, "pay"), (true, "refund")] {
+        let run = |event| {
+            if is_refund {
+                refund(&app, event)
+            } else {
+                simulate(&app, event)
+            }
+        };
+        let original = event(key, "unknown");
+        assert_eq!(run(original.clone()).unwrap().0["duplicate"], false);
+        assert_eq!(run(original.clone()).unwrap().0["duplicate"], true);
+        for conflict in [
+            Event {
+                order: other_order.into(),
+                ..original.clone()
+            },
+            Event {
+                key: "changed-key".into(),
+                ..original.clone()
+            },
+            Event {
+                amount: 1199,
+                ..original.clone()
+            },
+            Event {
+                currency: "USD".into(),
+                ..original.clone()
+            },
+            Event {
+                time: earlier.into(),
+                ..original.clone()
+            },
+            Event {
+                outcome: "success".into(),
+                ..original.clone()
+            },
+        ] {
+            assert_eq!(run(conflict).unwrap_err().0, 409);
+        }
+        let other_kind = if is_refund {
+            simulate(&app, original.clone())
+        } else {
+            refund(&app, original.clone())
+        };
+        assert_eq!(other_kind.unwrap_err().0, 409);
+
+        let confirmed = Event {
+            event: format!("{key}-confirmed"),
+            outcome: "success".into(),
+            ..original.clone()
+        };
+        assert_eq!(run(confirmed.clone()).unwrap().0["duplicate"], false);
+        assert_eq!(run(confirmed).unwrap().0["duplicate"], true);
+        assert_eq!(run(original.clone()).unwrap().0["state"], "success");
+        let late = Event {
+            event: format!("{key}-late"),
+            time: earlier.into(),
+            outcome: "failed".into(),
+            ..original
+        };
+        assert_eq!(run(late.clone()).unwrap().0["state"], "success");
+        assert_eq!(run(late.clone()).unwrap().0["duplicate"], true);
+        assert_eq!(
+            run(Event {
+                outcome: "success".into(),
+                ..late
+            })
+            .unwrap_err()
+            .0,
+            409
+        );
+    }
+    let db = app.db.lock().unwrap();
+    let final_state: (String, i64, i64) = db.query_row("SELECT status,(SELECT count(*) FROM ledger),(SELECT count(*) FROM notifications) FROM orders WHERE id=?", [ID], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+    assert_eq!(final_state, ("refunded".into(), 2, 6));
+}
+
+#[test]
+fn legacy_notification_cannot_be_verified() {
+    use super::payment::{Event, simulate};
+    let app = checkout();
+    if app.authorize("checkout.simulate").is_err() {
+        return;
+    }
+    {
+        let db = app.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO attempts VALUES(?1,'legacy',?1,'captured',1200,'TWD','unknown')",
+            [ID],
+        )
+        .unwrap();
+        db.execute("UPDATE orders SET status='unknown' WHERE id=?", [ID])
+            .unwrap();
+        db.execute(
+            "INSERT INTO notifications(tenant_id,event,request_key) VALUES(?,'legacy','legacy')",
+            [ID],
+        )
+        .unwrap();
+    }
+    let pending = event("legacy", "unknown");
+    assert_eq!(simulate(&app, pending.clone()).unwrap_err().0, 409);
+    let verified = Event {
+        event: "verified".into(),
+        outcome: "success".into(),
+        ..pending
+    };
+    assert_eq!(simulate(&app, verified).unwrap().0["state"], "success");
+}
+
 #[tokio::test]
 async fn refund_status_requires_authorized_refund_key() {
     use super::payment::{refund, simulate};

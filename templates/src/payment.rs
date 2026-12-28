@@ -69,17 +69,28 @@ fn apply(app: &App, e: Event, refund: bool) -> Response {
     }
     let kind = if refund { "refunded" } else { "captured" };
     let previous:Option<(String,String,i64,String,String)>=tx.query_row("SELECT order_id,kind,amount,currency,state FROM attempts WHERE tenant_id=? AND request_key=?",params![tenant,e.key],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(sql)?;
-    let duplicate: Option<String> = tx
+    let duplicate: Option<(String, Option<String>, Option<String>)> = tx
         .query_row(
-            "SELECT request_key FROM notifications WHERE tenant_id=? AND event=?",
+            "SELECT request_key,occurred_at,outcome FROM notifications WHERE tenant_id=? AND event=?",
             params![tenant, e.event],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()
         .map_err(sql)?;
-    if duplicate.as_ref().is_some_and(|k| k != &e.key) {
+    // 舊通知沒有保存時間與結果，無法確認重送內容相同。
+    if duplicate.as_ref().is_some_and(|(key, time, outcome)| {
+        key != &e.key
+            || time.as_deref() != Some(e.time.as_str())
+            || outcome.as_deref() != Some(e.outcome.as_str())
+    }) {
         return Err(bad());
     }
+    let save_notification = || {
+        tx.execute(
+            "INSERT INTO notifications(tenant_id,event,request_key,occurred_at,outcome) VALUES(?,?,?,?,?)",
+            params![tenant, e.event, e.key, e.time, e.outcome],
+        ).map_err(sql)
+    };
     if let Some((order, old_kind, old_amount, currency, state)) = &previous {
         if order != &e.order
             || old_kind != kind
@@ -88,7 +99,13 @@ fn apply(app: &App, e: Event, refund: bool) -> Response {
         {
             return Err(bad());
         }
-        if duplicate.is_some() || state != "unknown" {
+        if duplicate.is_some() {
+            return Ok(Json(json!({"state":state,"duplicate":true})));
+        }
+        if state != "unknown" {
+            // 保存晚到通知供日後辨識重送，原交易終態和帳務不再變更。
+            save_notification()?;
+            tx.commit().map_err(sql)?;
             return Ok(Json(json!({"state":state,"duplicate":true})));
         }
     } else if refund {
@@ -103,11 +120,7 @@ fn apply(app: &App, e: Event, refund: bool) -> Response {
         return Err(bad());
     }
     tx.execute("INSERT INTO attempts VALUES(?,?,?,?,?,?,?) ON CONFLICT(tenant_id,request_key) DO UPDATE SET state=excluded.state",params![tenant,e.key,e.order,kind,e.amount,e.currency,e.outcome]).map_err(sql)?;
-    tx.execute(
-        "INSERT INTO notifications VALUES(?,?,?)",
-        params![tenant, e.event, e.key],
-    )
-    .map_err(sql)?;
+    save_notification()?;
     let next = if refund {
         let done:i64=tx.query_row("SELECT coalesce(sum(amount),0) FROM attempts WHERE tenant_id=? AND order_id=? AND kind='refunded' AND state='success'",params![tenant,e.order],|r|r.get(0)).map_err(sql)?;
         if done == amount {

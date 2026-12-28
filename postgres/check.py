@@ -25,6 +25,8 @@ with tempfile.TemporaryDirectory() as tmp, psycopg.connect(autocommit=True) as p
         db.execute("INSERT INTO orders VALUES(?,?,?,1200,'TWD','partially_refunded','2026-01-31T15:59:00Z')",(key,key,key))
         for kind,value,time in [('captured',1200,'2026-01-31T15:59:00Z'),('refunded',300,'2026-01-31T16:01:00Z')]:
             db.execute("INSERT INTO ledger VALUES(?,?,?,?,?,'TWD',?)",(key,key,kind,kind,value,time))
+        db.execute("INSERT INTO attempts VALUES(?,'captured',?,'captured',1200,'TWD','success')",(key,key))
+        db.execute("INSERT INTO notifications VALUES(?,'legacy','captured')",(key,))
     db.commit()
     pg.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
     try:
@@ -39,7 +41,15 @@ with tempfile.TemporaryDirectory() as tmp, psycopg.connect(autocommit=True) as p
             assert pg.execute('SELECT count(*) FROM orders').fetchone()==(0,)
             assert db.execute('SELECT count(*) FROM orders').fetchone()==(2,)
         pg.execute('ALTER TABLE ledger DROP CONSTRAINT ledger_amount_check1')
+        with pg.transaction(force_rollback=True):
+            transfer(path,Path(tmp)/'legacy.sqlite',pg)
+            assert pg.execute('SELECT DISTINCT occurred_at,outcome FROM notifications').fetchall()==[(None,None)]
+        db.executescript((root/'templates/notification_events.sql').read_text())
+        db.execute("INSERT INTO notifications VALUES(?,'verified','captured','2026-02-01T00:00:01Z','failed')",(ids[0],))
+        db.commit()
         transfer(path,Path(tmp)/'backup.sqlite',pg)
+        assert pg.execute("""SELECT DISTINCT event,to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),outcome
+            FROM notifications ORDER BY event""").fetchall()==[('legacy',None,None),('verified','2026-02-01T00:00:01Z','failed')]
         for account,key in zip(accounts,ids):
             pg.execute(f'CREATE ROLE {account} NOLOGIN NOSUPERUSER NOBYPASSRLS')
             pg.execute(f'GRANT USAGE ON SCHEMA {schema} TO {account}')

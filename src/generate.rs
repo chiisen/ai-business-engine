@@ -519,7 +519,11 @@ pub fn seed_summary() -> Result<Value> {
     migrations::generate(&spec, &Files::new(), &mut files)?;
     let mut db = rusqlite::Connection::open_in_memory()?;
     db.pragma_update(None, "foreign_keys", true)?;
-    db.execute_batch(&files["migrations/00001.sql"])?;
+    for (path, sql) in files {
+        if path.starts_with("migrations/") {
+            db.execute_batch(&sql)?;
+        }
+    }
     let count = seed::seed(&mut db, &spec["seed"])?;
     let (days, total): (i64, i64) = db.query_row(
         "SELECT count(distinct created_at),sum(amount) FROM orders",
