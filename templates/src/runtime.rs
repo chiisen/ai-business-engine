@@ -1,7 +1,7 @@
 use payment_demo::{
     analytics,
     api::{App, list_orders},
-    revenue::report,
+    revenue::{query_error, report},
 };
 use serde_json::json;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -33,6 +33,8 @@ pub fn serve(app: &App) -> Result<()> {
             ),
             _ => return analytics::call(app, name, args).map_err(|_| "query rejected".into()),
         };
-        Ok(result.map_err(|_| "query failed")?.0)
+        Ok(result
+            .map_err(|error| query_error(error, "query failed"))?
+            .0)
     })
 }

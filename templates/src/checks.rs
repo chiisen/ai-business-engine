@@ -157,6 +157,48 @@ fn month_boundary() {
     assert_eq!(report(&a, period()).unwrap_err().0, 403);
 }
 
+#[tokio::test]
+async fn revenue_rejects_period_totals_above_safe_integer() {
+    use super::revenue::{Period, report};
+    let app = app("manager");
+    if app.authorize("revenue.read").is_err() {
+        return;
+    }
+    let max = 9_007_199_254_740_991i64;
+    {
+        let db = app.db.lock().unwrap();
+        db.execute("INSERT INTO orders(id,tenant_id,owner_id,amount,status,created_at) VALUES(?1,?1,?1,?2,'refunded','2026-02-01T00:00:00Z')", rusqlite::params![ID,max]).unwrap();
+        for (key, kind, amount, time) in [
+            ("a", "refunded", 2, "2026-02-01T00:00:00Z"),
+            ("b", "captured", max, "2026-02-02T00:00:00Z"),
+            ("b", "refunded", max, "2026-02-02T00:00:00Z"),
+            ("c", "captured", 2, "2026-02-03T00:00:00Z"),
+        ] {
+            db.execute(
+                "INSERT INTO ledger VALUES(?1,?1,?2,?3,?4,'TWD',?5)",
+                rusqlite::params![ID, key, kind, amount, time],
+            )
+            .unwrap();
+        }
+    }
+    let valid = report(
+        &app,
+        Period {
+            start: "2026-02-02".into(),
+            end: "2026-02-03".into(),
+        },
+    )
+    .unwrap()
+    .0;
+    assert_eq!(valid["net"], 0);
+    assert_eq!(valid["days"][0]["captured"], max);
+    assert_eq!(valid["days"][0]["refunded"], max);
+    for (start, end) in [(1, 3), (2, 4), (1, 4)] {
+        let path = format!("/revenue?start=2026-02-{start:02}&end=2026-02-{end:02}");
+        assert_eq!(send(&app, "GET", &path, "").await, 400);
+    }
+}
+
 fn checkout() -> App {
     let a = app("manager");
     a.db.lock().unwrap().execute("INSERT INTO orders(id,tenant_id,owner_id,amount,status,created_at) VALUES(?1,?1,?1,1200,'pending','2026-01-31T15:00:00Z')",[ID]).unwrap();

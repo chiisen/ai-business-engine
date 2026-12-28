@@ -42,6 +42,10 @@ with tempfile.TemporaryDirectory() as tmp, psycopg.connect(autocommit=True) as a
                 db.execute("INSERT INTO orders VALUES(%s,%s,%s,1200,'TWD','partially_refunded','2026-01-31T15:59:00Z')",(key,key,key))
                 for kind,amount,instant in [('captured',1200,'2026-01-31T15:59:00Z'),('refunded',300,'2026-01-31T16:01:00Z')]:
                     db.execute("INSERT INTO ledger VALUES(%s,%s,%s,%s,%s,'TWD',%s)",(key,key,kind,kind,amount,instant))
+            for key,amount,instant in [('safe-limit-a',9007199254740991,'2026-02-03T00:00:00Z'),
+                                       ('safe-limit-b',2,'2026-02-04T00:00:00Z')]:
+                for kind in ('captured','refunded'):
+                    db.execute("INSERT INTO ledger VALUES(%s,%s,%s,%s,%s,'TWD',%s)",(tenant,tenant,key,kind,amount,instant))
             db.execute(f'GRANT SELECT ON principals,ledger TO {name}')
         env=dict(os.environ,ABE_LISTEN=addr,ABE_TLS_CERT='tls.crt',ABE_TLS_KEY='tls.key',
                  ABE_ISSUER='https://issuer.invalid',ABE_AUDIENCE='business',ABE_SUBJECT='reader',
@@ -108,6 +112,7 @@ with tempfile.TemporaryDirectory() as tmp, psycopg.connect(autocommit=True) as a
                 assert report(tenant=str(other))==403
                 actual=json.loads(report()['content'][0]['text'])
                 assert actual['net']==900 and [r['net'] for r in actual['days']]==[1200,-300]
+                assert report(start='2026-02-03',end='2026-02-05')==400
                 with psycopg.connect(dbname=name,autocommit=True) as db:
                     db.execute('DELETE FROM principals WHERE account=%s',(name,))
                     assert report()==403

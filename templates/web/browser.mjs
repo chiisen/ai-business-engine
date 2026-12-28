@@ -53,6 +53,16 @@ async function check() {
  assert.equal(sheet.status(),200)
  await writeFile('test.xlsx',await sheet.body())
  assert.equal((await sheet.body()).toString('ascii',0,2),'PK')
+ await page.getByLabel('起日').fill('2026-02-03')
+ await page.getByLabel('迄日（不含）').fill('2026-02-05')
+ await page.getByText('查詢營收',{exact:true}).click()
+ await page.getByRole('status').filter({hasText:'超過可精確顯示的金額上限'}).waitFor()
+ assert.equal(await page.locator('.revenue h2').count(),0)
+ for (const format of ['', '/csv', '/xlsx']) {
+   const rejected=await page.request.get(`${endpoint}/revenue${format}?start=2026-02-03&end=2026-02-05`)
+   assert.equal(rejected.status(),400)
+   assert.deepEqual(await rejected.json(),{error:400,reason:'revenue_amount_limit'})
+ }
  await page.reload()
  await page.getByRole('searchbox').fill('missing')
  await page.getByRole('button',{name:'搜尋'}).click()

@@ -6,6 +6,7 @@ use axum::{
 };
 use axum_server::tls_rustls::RustlsConfig;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
+use payment_demo::revenue::RevenueReport;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -249,24 +250,14 @@ async fn rpc(
  sum(CASE WHEN kind='captured' THEN amount ELSE 0 END)::bigint,
  sum(CASE WHEN kind='refunded' THEN amount ELSE 0 END)::bigint
  FROM ledger WHERE currency='TWD' AND (occurred_at AT TIME ZONE 'Asia/Taipei')::date >= $1::text::date AND (occurred_at AT TIME ZONE 'Asia/Taipei')::date < $2::text::date GROUP BY 1 ORDER BY 1",&[&start,&end]).await.map_err(|_|bad)?;
-            let mut total = 0i64;
-            let mut days = Vec::new();
+            let mut report = RevenueReport::default();
             for r in rows {
-                let captured: i64 = r.get(1);
-                let refunded: i64 = r.get(2);
-                let net = captured - refunded;
-                total = total.checked_add(net).ok_or(bad)?;
-                if captured > 9007199254740991
-                    || refunded > 9007199254740991
-                    || total.unsigned_abs() > 9007199254740991
-                {
-                    return Err(bad);
+                if let Err(error) = report.push_day(r.get(0), r.get(1), r.get(2)) {
+                    return Ok(error.into_response());
                 }
-                days.push(json!({"day":r.get::<_,String>(0),"captured":captured,"refunded":refunded,"net":net}));
             }
             tx.commit().await.map_err(|_| busy)?;
-            let report = json!({"days":days,"net":total,"currency":"TWD"});
-            json!({"content":[{"type":"text","text":report.to_string()}],"isError":false})
+            json!({"content":[{"type":"text","text":report.finish().to_string()}],"isError":false})
         }
         _ => return Err(denied),
     };

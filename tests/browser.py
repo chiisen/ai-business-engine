@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import tempfile
 
@@ -85,6 +86,14 @@ with tempfile.TemporaryDirectory() as tmp:
         try:
             url=app.stderr.readline().strip()
             assert url.startswith('http://127.0.0.1:'),url
+            with sqlite3.connect(root/'.payment-demo/demo.sqlite') as db:
+                db.executemany("""INSERT INTO ledger
+                    SELECT tenant_id,id,?,?,?,'TWD',? FROM orders ORDER BY id LIMIT 1""",
+                    [(key,kind,amount,instant)
+                     for key,amount,instant in [('test-safe-limit-a',9007199254740991,'2026-02-03T00:00:00Z'),
+                                                ('test-safe-limit-b',2,'2026-02-04T00:00:00Z')]
+                     for kind in ('captured','refunded')])
+            db.close()
             subprocess.run(['node','browser.mjs',url],cwd=web,check=True)
             import xml.etree.ElementTree as ET
             from zipfile import ZipFile
@@ -106,7 +115,15 @@ with tempfile.TemporaryDirectory() as tmp:
                         assert rpc('tools/call',dict(name='get_revenue_report',arguments={}))['isError']
                     else:
                         assert tool('get_revenue_report',start='2026-01-31',end='2026-02-02')['net']==900
+                        result=rpc('tools/call',dict(name='get_revenue_report',
+                            arguments=dict(start='2026-02-03',end='2026-02-05')))
+                        assert result['isError']
+                        assert 'safe integer limit' in result['content'][0]['text']
                     builder.stdin.close()
+            with sqlite3.connect(root/'.payment-demo/demo.sqlite') as db:
+                db.execute('DELETE FROM ledger WHERE transaction_id IN (?,?)',
+                           ('test-safe-limit-a','test-safe-limit-b'))
+            db.close()
         finally:
             app.terminate()
     with subprocess.Popen([binary],cwd=root,
@@ -134,7 +151,6 @@ with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(['node','browser.mjs',restarted_url,'restart'],cwd=web,check=True)
         finally:
             restarted.terminate()
-    import sqlite3
     def maintenance(op, confirm='YES'):
         return subprocess.run([binary,'demo',op],cwd=root,
                               input=confirm+'\n',text=True,capture_output=True).returncode

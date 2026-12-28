@@ -1,6 +1,6 @@
 import {blocks} from './layout'
 import {h, ref, watch, type SetupContext, type PropType, Fragment} from 'vue'
-import {request} from './client'
+import {request, type ApiError} from './client'
 import {date, number, t, type Message} from './i18n'
 
 type Day = {day:string,net:number,captured:number,refunded:number}
@@ -20,7 +20,10 @@ export const Revenue = {
         if(id!==latest)return
         data.value=report
         status.value=report.days.length?undefined:'noEvents'
-      }catch{if(id===latest)status.value='reportError'}
+      }catch(error){
+        if(id===latest)status.value=(error as ApiError | undefined)?.reason==='revenue_amount_limit'
+          ? 'reportAmountLimit' : 'reportError'
+      }
     }
     const allowed=()=>props.permissions.includes('revenue.read')
     const canExport=()=>props.permissions.includes('revenue.export')
