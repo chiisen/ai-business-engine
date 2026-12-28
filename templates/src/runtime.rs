@@ -1,6 +1,7 @@
 use payment_demo::{
     analytics,
     api::{App, list_orders},
+    export::ExportDayLimit,
     revenue::{query_error, report},
 };
 use serde_json::json;
@@ -31,7 +32,16 @@ pub fn serve(app: &App) -> Result<()> {
                 app,
                 serde_json::from_value(args.clone()).map_err(|_| "invalid period")?,
             ),
-            _ => return analytics::call(app, name, args).map_err(|_| "query rejected".into()),
+            _ => {
+                return analytics::call(app, name, args).map_err(|error| {
+                    // 分析工具的內部錯誤可能含資料庫資訊，僅公開固定的匯出上限提示。
+                    if error.is::<ExportDayLimit>() {
+                        error
+                    } else {
+                        "query rejected".into()
+                    }
+                });
+            }
         };
         Ok(result
             .map_err(|error| query_error(error, "query failed"))?

@@ -1,4 +1,6 @@
 """Run after cargo build with Chromium available to Playwright."""
+import csv
+from datetime import date, timedelta
 import json
 import os
 from pathlib import Path
@@ -44,6 +46,7 @@ with tempfile.TemporaryDirectory() as tmp:
         spec=tool('init_project')
         tool('apply_changes',dry_run=False,changes=[
             dict(path='/reports',value=[dict(spec['reports'][0],export=['xlsx','csv'])]),
+            dict(path='/runtime_mcp',value=dict(spec['runtime_mcp'],tools=['export_report'])),
             dict(path='/roles/manager/allow',value=spec['roles']['manager']['allow']+['revenue.export'])])
         diff = tool('preview_diff')
         tool('generate_code', revision=diff['revision'])
@@ -82,6 +85,11 @@ with tempfile.TemporaryDirectory() as tmp:
         Path(package+'.sha256').write_text(sha256(archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
         binary=unpack(archive,binary.name,root/'demo-package')
     print('Native build passed',flush=True)
+    export_start=date(2010,1,1)
+    limit_end=str(export_start+timedelta(days=3661))
+    over_limit_period=dict(start=str(export_start),end=str(export_start+timedelta(days=3662)))
+    export_dates=[str(export_start+timedelta(days=day)) for day in range(3662) if day!=1]
+    foreign_tenant='00000000-0000-0000-0000-000000009999'
     with subprocess.Popen([binary],cwd=root,stderr=subprocess.PIPE,text=True) as app:
         try:
             url=app.stderr.readline().strip()
@@ -93,13 +101,29 @@ with tempfile.TemporaryDirectory() as tmp:
                      for key,amount,instant in [('test-safe-limit-a',9007199254740991,'2026-02-03T00:00:00Z'),
                                                 ('test-safe-limit-b',2,'2026-02-04T00:00:00Z')]
                      for kind in ('captured','refunded')])
+                db.executemany("""INSERT INTO ledger
+                    SELECT tenant_id,id,?,'captured',1,'TWD',? FROM orders ORDER BY id LIMIT 1""",
+                    [('test-export-day-'+day,day+'T00:00:00Z') for day in export_dates])
+                # 另一租戶獨有的日期在成功區間內，可檢出界線計算與匯出內容的越界。
+                db.execute('INSERT INTO tenants VALUES(?)',(foreign_tenant,))
+                db.execute("INSERT INTO orders(id,tenant_id,owner_id,amount,status,created_at) VALUES(?1,?1,?1,99,'paid','2010-01-02T00:00:00Z')",(foreign_tenant,))
+                db.execute("INSERT INTO ledger VALUES(?1,?1,'test-export-day-foreign','captured',99,'TWD','2010-01-02T00:00:00Z')",(foreign_tenant,))
             db.close()
-            subprocess.run(['node','browser.mjs',url],cwd=web,check=True)
+            subprocess.run(['node','browser.mjs',url,over_limit_period['start'],limit_end,over_limit_period['end']],cwd=web,check=True)
             import xml.etree.ElementTree as ET
             from zipfile import ZipFile
             with ZipFile(web/'test.xlsx') as workbook:
                 sheet=ET.fromstring(workbook.read('xl/worksheets/sheet1.xml'))
                 assert [int(sheet.find(f'.//{{*}}c[@r="D{i}"]/{{*}}v').text) for i in (2,3)]==[1200,-300]
+            with (web/'export-limit.csv').open(encoding='utf-8-sig',newline='') as csv_file:
+                rows=list(csv.reader(csv_file))
+                assert [row[0] for row in rows[1:]]==export_dates[:3660]
+                assert all(row[1:4]==['1','0','1'] for row in rows[1:])
+            with ZipFile(web/'export-limit.xlsx') as workbook:
+                sheet=ET.fromstring(workbook.read('xl/worksheets/sheet1.xml'))
+                rows=sheet.findall('.//{*}row')
+                assert len(rows)==3661
+                assert all(row.find(f'{{*}}c[@r="D{i}"]/{{*}}v').text=='1' for i,row in enumerate(rows[1:],2))
             for role in ['sales','manager']:
                 with subprocess.Popen([binary,'mcp'],cwd=root,
                                       env=dict(os.environ,DEMO_ROLE=role),stdin=subprocess.PIPE,
@@ -107,7 +131,12 @@ with tempfile.TemporaryDirectory() as tmp:
                     rpc('initialize', dict(protocolVersion='2025-11-25'))
                     rpc('notifications/initialized', {}, True)
                     names=[tool['name'] for tool in rpc('tools/list',{})['tools']]
-                    assert names==(['list_orders'] if role=='sales' else ['list_orders','get_revenue_report'])
+                    assert names==(['list_orders'] if role=='sales' else ['list_orders','get_revenue_report','export_report'])
+                    for kind in ('csv','xlsx'):
+                        rejected=rpc('tools/call',dict(name='export_report',arguments=dict(format=kind,period=over_limit_period)))
+                        assert rejected['isError']
+                        text=rejected['content'][0]['text']
+                        assert text==('forbidden' if role=='sales' else 'The report exceeds the export limit. Select a shorter date range.')
                     assert tool('list_orders')['total']==(500 if role=='sales' else 1000)
                     for name in ['generate_code','sql','refund']:
                         assert rpc('tools/call',dict(name=name,arguments={}))['isError']
@@ -120,10 +149,6 @@ with tempfile.TemporaryDirectory() as tmp:
                         assert result['isError']
                         assert 'safe integer limit' in result['content'][0]['text']
                     builder.stdin.close()
-            with sqlite3.connect(root/'.payment-demo/demo.sqlite') as db:
-                db.execute('DELETE FROM ledger WHERE transaction_id IN (?,?)',
-                           ('test-safe-limit-a','test-safe-limit-b'))
-            db.close()
         finally:
             app.terminate()
     with subprocess.Popen([binary],cwd=root,
@@ -136,14 +161,22 @@ with tempfile.TemporaryDirectory() as tmp:
             jar=http.cookiejar.CookieJar()
             opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
             opener.open(sales_url+'/').read()
-            for ep in ('/revenue/csv?start=2026-01-31&end=2026-02-02','/revenue/xlsx?start=2026-01-31&end=2026-02-02'):
+            for kind in ('csv','xlsx'):
+                ep=f"/revenue/{kind}?start={over_limit_period['start']}&end={over_limit_period['end']}"
                 try:
                     opener.open(sales_url+ep)
                     raise AssertionError('expected 403 for '+ep)
                 except urllib.error.HTTPError as err:
                     assert err.code==403,(ep,err.code)
+                    assert json.load(err)=={'error':403}
         finally:
             sales_app.terminate()
+    with sqlite3.connect(root/'.payment-demo/demo.sqlite') as db:
+        db.execute("DELETE FROM ledger WHERE transaction_id IN (?,?) OR transaction_id LIKE 'test-export-day-%'",
+                   ('test-safe-limit-a','test-safe-limit-b'))
+        db.execute('DELETE FROM orders WHERE id=?',(foreign_tenant,))
+        db.execute('DELETE FROM tenants WHERE id=?',(foreign_tenant,))
+    db.close()
     with subprocess.Popen([binary],cwd=root,stderr=subprocess.PIPE,text=True) as restarted:
         try:
             restarted_url=restarted.stderr.readline().strip()

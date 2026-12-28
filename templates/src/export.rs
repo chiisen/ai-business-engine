@@ -8,6 +8,21 @@ use axum::{
     response::IntoResponse,
 };
 use rust_xlsxwriter::Workbook;
+use std::fmt;
+
+const MAX_EXPORT_DAYS: usize = 3_660;
+pub const DAY_LIMIT_REASON: &str = "revenue_export_day_limit";
+
+#[derive(Debug)]
+pub struct ExportDayLimit;
+
+impl fmt::Display for ExportDayLimit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("The report exceeds the export limit. Select a shorter date range.")
+    }
+}
+impl std::error::Error for ExportDayLimit {}
+
 fn csv(value: &str, number: bool) -> String {
     if number && value.parse::<i64>().is_ok() {
         return value.into();
@@ -68,8 +83,11 @@ pub fn file(app: &App, format: &str, period: Period) -> Result<Vec<u8>, Error> {
     let label = format!("{} / {}", period.start, period.end);
     let data = report(app, period)?.0;
     let days = data["days"].as_array().unwrap();
-    if days.len() > 3660 {
-        return Err(error(StatusCode::PAYLOAD_TOO_LARGE));
+    if days.len() > MAX_EXPORT_DAYS {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            axum::Json(serde_json::json!({"error":413,"reason":DAY_LIMIT_REASON})),
+        ));
     }
     let mut rows = vec![
         [

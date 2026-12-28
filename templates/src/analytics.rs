@@ -100,7 +100,15 @@ pub fn call(app: &App, name: &str, args: &Value) -> Result<Value> {
         }
         "export_report" => {
             let format = args["format"].as_str().ok_or("missing format")?;
-            let data = export::file(app, format, period(&args["period"])?).map_err(denied)?;
+            let data = export::file(app, format, period(&args["period"])?).map_err(
+                |(_, axum::Json(body))| -> Box<dyn std::error::Error> {
+                    if body["reason"] == export::DAY_LIMIT_REASON {
+                        export::ExportDayLimit.into()
+                    } else {
+                        "query rejected".into()
+                    }
+                },
+            )?;
             Ok(json!({"format":format,"bytes":data}))
         }
         "get_payment_statistics" | "list_failed_payments" | "get_reconciliation_report" => {

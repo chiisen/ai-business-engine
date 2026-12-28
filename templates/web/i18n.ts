@@ -26,6 +26,7 @@ const messages = {
     reportAmountLimit: '期間實收或退款超過可精確顯示的金額上限，請縮小查詢期間。',
     start: '起日', end: '迄日（不含）', queryRevenue: '查詢營收',
     exportCsv: '匯出 CSV', exportXlsx: '匯出 XLSX',
+    reportExportDayLimit: '有資料的日期超過匯出上限，請縮小日期範圍。', reportExportError: '營收匯出失敗。',
     chart: '每日{metric}趨勢', daily: '每日{metric}'
   },
   en: {
@@ -53,6 +54,7 @@ const messages = {
     reportAmountLimit: 'Captured payments or refunds exceed the safe amount limit. Select a shorter period.',
     start: 'Start date', end: 'End date (excluded)', queryRevenue: 'Load revenue',
     exportCsv: 'Export CSV', exportXlsx: 'Export XLSX',
+    reportExportDayLimit: 'The report exceeds the export limit. Select a shorter date range.', reportExportError: 'Could not export revenue.',
     chart: 'Daily trend: {metric}', daily: 'Daily totals: {metric}'
   }
 }
