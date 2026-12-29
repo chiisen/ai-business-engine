@@ -57,11 +57,10 @@ pub fn validate(s: &Value) -> Result<(), String> {
         if let Some(uniq) = e.get("unique").and_then(Value::as_array) {
             for (j, item) in uniq.iter().enumerate() {
                 match item {
-                    Value::String(field) => {
-                        if e["fields"].get(field.as_str()).is_none() {
-                            return Err(format!("/entities/{i}/unique/{j}: unknown field"));
-                        }
+                    Value::String(field) if e["fields"].get(field.as_str()).is_none() => {
+                        return Err(format!("/entities/{i}/unique/{j}: unknown field"));
                     }
+                    Value::String(_) => {}
                     Value::Array(cols) => {
                         for (k, col) in cols.iter().enumerate() {
                             if e["fields"].get(string(col)).is_none() {

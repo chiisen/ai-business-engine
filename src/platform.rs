@@ -555,15 +555,15 @@ fn handle(
                 )?;
                 return Ok(());
             }
-            if marker != 0x41424545 {
-                if let Err(err) = verify_sqlite_backup(&db_path, marker) {
-                    json_reply(
-                        stream,
-                        "400 Bad Request",
-                        &json!({"error": err.to_string()}),
-                    )?;
-                    return Ok(());
-                }
+            if marker != 0x41424545
+                && let Err(err) = verify_sqlite_backup(&db_path, marker)
+            {
+                json_reply(
+                    stream,
+                    "400 Bad Request",
+                    &json!({"error": err.to_string()}),
+                )?;
+                return Ok(());
             }
             let conn = Connection::open(&db_path)?;
             let escaped = backup_path.to_string_lossy().replace('\'', "''");
