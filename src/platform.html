@@ -400,6 +400,7 @@ const I18N = {
     dbRestoreConfirm: '確認還原 backup.sqlite？系統會先驗證專案識別、完整性與外鍵，失敗時保留原資料。',
     dbNoPending: '目前無待執行遷移。',
     dbPgUnset: 'PostgreSQL：未設定（唯讀狀態檢視，不會啟動或連線正式服務）。',
+    dbPortable: '此處管理專案目錄內的可攜資料。固定目錄的展示資料由成品命令列維護。',
     dbPgSet: 'PostgreSQL：已偵測環境變數（唯讀狀態檢視，不會啟動或連線正式服務）。',
     permissions: '權限',
     permEmpty: '請先開啟專案，即可編輯角色權限矩陣。',
@@ -537,6 +538,7 @@ const I18N = {
     dbRestoreConfirm: 'Restore backup.sqlite? Project ID, integrity, and foreign keys are verified before replacing.',
     dbNoPending: 'No pending migrations.',
     dbPgUnset: 'PostgreSQL: not configured (read-only status only; never connects).',
+    dbPortable: 'This view manages portable data in the project folder. Use the app CLI to maintain demo data in the user directory.',
     dbPgSet: 'PostgreSQL: env var detected (read-only status only; never connects).',
     permissions: 'Permissions',
     permEmpty: 'Open a project first to manage its role permission matrix.',
@@ -1125,13 +1127,15 @@ async function loadDatabase() {
     const res = await fetch('/api/projects/database');
     const data = await res.json();
     if (!res.ok) {
+      byId('db-backup-btn').disabled = true;
+      byId('db-restore-btn').disabled = true;
       setStatus('db-status', tr('actionFailed') + errorText(data.error), true);
       return;
     }
     byId('db-meta').textContent =
       data.mode + ' · ' + data.db_path +
       ' (' + (data.db_exists ? 'v' + (data.user_version ?? 0) : 'not initialized') + ')' +
-      ' · ' + data.application_id;
+      ' · ' + data.application_id + (data.mode !== 'data_entity' ? ' · ' + tr('dbPortable') : '');
     byId('db-pg-status').textContent = data.postgres_status && data.postgres_status.configured
       ? tr('dbPgSet')
       : tr('dbPgUnset');

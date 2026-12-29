@@ -4,6 +4,7 @@ from datetime import date, timedelta
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -26,6 +27,10 @@ engine = Path(('target/release/business-engine' if os.environ.get('PLATFORM_PACK
 npm = 'npm.cmd' if os.name == 'nt' else 'npm'
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
+    data_home = root/'app-home'
+    os.environ['BUSINESS_ENGINE_HOME'] = str(data_home)
+    os.environ.pop('STUDIO_PREFERENCES',None)
+    demo_db = data_home/'apps/payment-demo/demo/demo.sqlite'
     with subprocess.Popen([engine, 'mcp'], cwd=root, text=True, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE) as builder:
         def rpc(method, params, notify=False):
@@ -75,6 +80,9 @@ with tempfile.TemporaryDirectory() as tmp:
                 'Payment demo (simulated orders only). Extract the ZIP first.\n'
                 'Windows: run payment-demo.exe from Explorer or PowerShell (.\\payment-demo.exe).\n'
                 'macOS and Linux: chmod +x payment-demo && ./payment-demo\n'
+                'Data: ~/.ai-business-engine/apps/payment-demo/demo. Use an absolute BUSINESS_ENGINE_HOME to choose the data root.\n'
+                'When older data exists in the working directory, choose --portable for that directory or --user-data for the user directory.\n'
+                'Keep the data directory when updating the executable. Start standalone with payment-demo standalone.\n'
                 'For project creation, download the separate AI Business Engine platform.\n')
             z.write(web/'FONT-LICENSE.txt','FONT-LICENSE.txt')
             z.write(out/'Cargo.lock','Cargo.lock')
@@ -94,7 +102,9 @@ with tempfile.TemporaryDirectory() as tmp:
         try:
             url=app.stderr.readline().strip()
             assert url.startswith('http://127.0.0.1:'),url
-            with sqlite3.connect(root/'.payment-demo/demo.sqlite') as db:
+            assert demo_db.is_file()
+            assert not (root/'.payment-demo').exists()
+            with sqlite3.connect(demo_db) as db:
                 db.executemany("""INSERT INTO ledger
                     SELECT tenant_id,id,?,?,?,'TWD',? FROM orders ORDER BY id LIMIT 1""",
                     [(key,kind,amount,instant)
@@ -171,13 +181,17 @@ with tempfile.TemporaryDirectory() as tmp:
                     assert json.load(err)=={'error':403}
         finally:
             sales_app.terminate()
-    with sqlite3.connect(root/'.payment-demo/demo.sqlite') as db:
+    with sqlite3.connect(demo_db) as db:
         db.execute("DELETE FROM ledger WHERE transaction_id IN (?,?) OR transaction_id LIKE 'test-export-day-%'",
                    ('test-safe-limit-a','test-safe-limit-b'))
         db.execute('DELETE FROM orders WHERE id=?',(foreign_tenant,))
         db.execute('DELETE FROM tenants WHERE id=?',(foreign_tenant,))
     db.close()
-    with subprocess.Popen([binary],cwd=root,stderr=subprocess.PIPE,text=True) as restarted:
+    alternate=root/'another-working-directory'
+    alternate.mkdir()
+    replacement=alternate/binary.name
+    shutil.copy2(binary,replacement)
+    with subprocess.Popen([replacement],cwd=alternate,stderr=subprocess.PIPE,text=True) as restarted:
         try:
             restarted_url=restarted.stderr.readline().strip()
             assert restarted_url.startswith('http://127.0.0.1:'),restarted_url
@@ -185,35 +199,88 @@ with tempfile.TemporaryDirectory() as tmp:
         finally:
             restarted.terminate()
     def maintenance(op, confirm='YES'):
-        return subprocess.run([binary,'demo',op],cwd=root,
-                              input=confirm+'\n',text=True,capture_output=True).returncode
-    def totals():
-        with sqlite3.connect(root/'.payment-demo/demo.sqlite') as db:
+        return subprocess.run([replacement,'demo',op],cwd=alternate,
+                              input=confirm+'\n',text=True,capture_output=True,timeout=15).returncode
+    def totals(database=demo_db):
+        with sqlite3.connect(database) as db:
             result=db.execute('SELECT (SELECT count(*) FROM orders),count(*),sum(amount) FROM ledger').fetchone()
         db.close()
         return result
     assert totals()==(1000,2,1500)
+    assert not (alternate/'.payment-demo').exists()
     assert maintenance('--backup')==0
+    backup=demo_db.with_name('backup.sqlite')
+    assert totals(backup)==totals()
+    assert maintenance('--backup')!=0
     assert maintenance('--reset','NO')!=0
     assert totals()==(1000,2,1500)
+    valid_backup=backup.read_bytes()
+    with sqlite3.connect(backup) as db:
+        db.execute('PRAGMA application_id=12345')
+    db.close()
+    assert maintenance('--restore')!=0
+    assert totals()==(1000,2,1500)
+    backup.write_bytes(valid_backup)
     assert maintenance('--reset')==0
     assert totals()==(1000,0,None)
     assert maintenance('--restore')==0
     assert totals()==(1000,2,1500)
+    legacy_db=root/'.payment-demo/demo.sqlite'
+    legacy_db.parent.mkdir()
+    shutil.copyfile(demo_db,legacy_db)
+    with sqlite3.connect(legacy_db) as db:
+        db.execute("UPDATE ledger SET amount=301 WHERE kind='refunded'")
+    db.close()
+    rpc_requests=[
+        dict(jsonrpc='2.0',id=1,method='initialize',params={'protocolVersion':'2025-11-25'}),
+        dict(jsonrpc='2.0',method='notifications/initialized',params={}),
+        dict(jsonrpc='2.0',id=2,method='tools/call',params={'name':'get_revenue_report','arguments':{
+            'start':'2026-01-31','end':'2026-02-02'}}),
+    ]
+    mcp_input=''.join(json.dumps(message)+'\n' for message in rpc_requests)
+    def demo_mcp(*flags, home=data_home, cwd=root):
+        return subprocess.run([replacement,*flags,'mcp'],cwd=cwd,
+                              env=dict(os.environ,BUSINESS_ENGINE_HOME=str(home),DEMO_ROLE='manager'),
+                              input=mcp_input,text=True,capture_output=True,timeout=15)
+    def mcp_net(result):
+        assert result.returncode==0,result.stderr
+        messages=[json.loads(line) for line in result.stdout.splitlines()]
+        assert len(messages)==2
+        return json.loads(messages[1]['result']['content'][0]['text'])['net']
+    for home in (root/'empty-user-home',data_home):
+        rejected=demo_mcp(home=home)
+        assert rejected.returncode!=0 and rejected.stdout==''
+        assert '--portable' in rejected.stderr and '--user-data' in rejected.stderr
+    assert not (root/'empty-user-home').exists()
+    assert totals(legacy_db)==(1000,2,1501) and totals()==(1000,2,1500)
+    assert mcp_net(demo_mcp('--portable'))==899
+    assert mcp_net(demo_mcp('--user-data'))==900
+    assert mcp_net(demo_mcp(cwd=alternate))==900
     print('Native execution passed',flush=True)
     assert subprocess.run([binary,'server'],cwd=root,capture_output=True).returncode!=0
-    with subprocess.Popen([binary,'standalone'],cwd=root,stderr=subprocess.PIPE,text=True) as single:
+    with subprocess.Popen([replacement,'standalone'],cwd=alternate,stderr=subprocess.PIPE,text=True) as single:
         try:
             assert single.stderr.readline().startswith('http://127.0.0.1:')
         finally:
             single.terminate()
-    standalone=root/'.payment-standalone/business.sqlite'
+    standalone=data_home/'apps/payment-demo/standalone/business.sqlite'
     db=sqlite3.connect(standalone)
     assert db.execute('SELECT count(*) FROM orders').fetchone()==(0,)
     db.close()
-    import shutil
-    shutil.copyfile(root/'.payment-demo/demo.sqlite',standalone)
-    assert subprocess.run([binary,'standalone'],cwd=root,capture_output=True,timeout=10).returncode!=0
+    assert not (alternate/'.payment-standalone').exists()
+    legacy_standalone=root/'.payment-standalone/business.sqlite'
+    legacy_standalone.parent.mkdir()
+    shutil.copyfile(standalone,legacy_standalone)
+    rejected=subprocess.run([replacement,'standalone'],cwd=root,capture_output=True,text=True,timeout=10)
+    assert rejected.returncode!=0 and '--portable' in rejected.stderr and '--user-data' in rejected.stderr
+    with subprocess.Popen([replacement,'--portable','standalone'],cwd=root,stderr=subprocess.PIPE,text=True) as single:
+        try:
+            assert single.stderr.readline().startswith('http://127.0.0.1:')
+        finally:
+            single.terminate()
+    shutil.copyfile(demo_db,standalone)
+    assert subprocess.run([replacement,'--user-data','standalone'],cwd=root,capture_output=True,timeout=10).returncode!=0
+    assert totals()==(1000,2,1500)
     platform_package=os.environ.get('PLATFORM_PACKAGE_NAME')
     if platform_package:
         from zipfile import ZipFile, ZIP_DEFLATED
@@ -239,6 +306,12 @@ with tempfile.TemporaryDirectory() as tmp:
         Path(platform_package+'.sha256').write_text(sha256(archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
         engine=unpack(archive,plat_bin.name,root/'platform-package')
     platform_home=root/'platform-home'
+    unlinked_app=platform_home/'apps/payment-demo/demo/demo.sqlite'
+    unlinked_app.parent.mkdir(parents=True)
+    shutil.copyfile(demo_db,unlinked_app)
+    same_name=root/'same-name-external-project'
+    same_name.mkdir()
+    shutil.copyfile(root/'project.json',same_name/'project.json')
     platform_env=dict(os.environ,BUSINESS_ENGINE_HOME=str(platform_home))
     platform_env.pop('OPENAI_API_KEY',None)
     platform_env.pop('BUSINESS_ENGINE_STUDIO_PREFERENCES',None)
@@ -265,6 +338,15 @@ with tempfile.TemporaryDirectory() as tmp:
                 req=urllib.request.Request(plat_url+ep,data=json.dumps(data).encode(),
                     headers={'Content-Type':'application/json','Origin':plat_url,'X-Platform-Request':'1'})
                 return urllib.request.urlopen(req)
+            plat_post('/api/projects/open',{'path':str(same_name)})
+            external_db=json.load(urllib.request.urlopen(plat_url+'/api/projects/database'))
+            assert not external_db['db_exists']
+            try:
+                plat_post('/api/projects/database/backup',{})
+                raise AssertionError('expected rejection for an unrelated fixed database')
+            except urllib.error.HTTPError as err:
+                assert err.code==400
+            assert not unlinked_app.with_name('backup.sqlite').exists()
             plat_post('/api/projects/open',{'path':str(root)})
             (root/'.payment-demo/backup.sqlite').unlink(missing_ok=True)
             assert plat_post('/api/projects/database/backup',{}).status==201
@@ -280,6 +362,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise AssertionError('expected cross-project rejection')
             except urllib.error.HTTPError as err:
                 assert err.code==400
+            assert totals(legacy_db)==(1000,2,1501)
+            assert totals(unlinked_app)==totals()==(1000,2,1500)
         finally:
             plat.terminate()
     with subprocess.Popen([engine,'platform'],cwd=root,

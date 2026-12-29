@@ -1,6 +1,68 @@
 use rusqlite::{Connection, MAIN_DB, backup::Progress};
-use std::{io, path::Path, process::Command};
+use std::{env, fs, io, path::{Path, PathBuf}, process::Command};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+pub enum DataLocation {
+    Default,
+    Portable,
+    User,
+}
+
+fn check_directory(path: &Path) -> Result<()> {
+    match path.symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Ok(_) => Err("invalid data directory".into()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub fn database_path(standalone: bool, location: DataLocation) -> Result<PathBuf> {
+    let (legacy, mode, file) = if standalone {
+        (".payment-standalone", "standalone", "business.sqlite")
+    } else {
+        (".payment-demo", "demo", "demo.sqlite")
+    };
+    let legacy = env::current_dir()?.join(legacy);
+    if matches!(location, DataLocation::Portable) {
+        check_directory(&legacy)?;
+        return Ok(legacy.join(file));
+    }
+    if matches!(location, DataLocation::Default) {
+        match legacy.symlink_metadata() {
+            Ok(_) => return Err(format!(
+                "發現舊資料目錄 {}。請用 --portable 明確使用舊目錄，或用 --user-data 明確使用固定資料目錄。",
+                legacy.display()
+            ).into()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let mut dir = match env::var_os("BUSINESS_ENGINE_HOME") {
+        Some(path) => PathBuf::from(path),
+        None => env::home_dir().ok_or("could not locate the user directory")?.join(".ai-business-engine"),
+    };
+    if !dir.is_absolute() {
+        return Err("BUSINESS_ENGINE_HOME must be an absolute path".into());
+    }
+    // 固定目錄的既有子路徑若是連結，不能沿用後寫到其他應用的資料。
+    check_directory(&dir)?;
+    for component in ["apps", env!("CARGO_PKG_NAME"), mode] {
+        dir.push(component);
+        check_directory(&dir)?;
+    }
+    Ok(dir.join(file))
+}
+
+pub fn regular_or_missing(path: &Path) -> Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Ok(_) => Err("invalid data file path".into()),
+        Err(error) => Err(error.into()),
+    }
+}
+
 pub fn browse(url: &str) -> Result<()> {
     if std::env::var_os("DEMO_HEADLESS").is_some() {
         return Ok(());
@@ -29,11 +91,9 @@ fn totals(db: &Connection) -> Result<(i64, i64, i64, i64)> {
 }
 pub fn maintain(db: &mut Connection, path: &Path, op: &str) -> Result<()> {
     let backup = path.with_file_name("backup.sqlite");
-    if backup.is_symlink() {
-        return Err("unsafe backup".into());
-    }
+    let has_backup = regular_or_missing(&backup)?;
     if op == "--backup" {
-        if backup.exists() {
+        if has_backup {
             return Err("move existing backup first".into());
         }
         db.backup(MAIN_DB, &backup, None::<fn(Progress)>)?;
@@ -52,10 +112,10 @@ pub fn maintain(db: &mut Connection, path: &Path, op: &str) -> Result<()> {
         return Err("cancelled".into());
     }
     let mut source = if op == "--restore" {
-        if !backup.is_file() {
+        if !has_backup {
             return Err("missing backup".into());
         }
-        let copy = Connection::open(&backup)?;
+        let copy = Connection::open_with_flags(&backup, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         totals(&copy)?;
         if copy.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?
             != db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?

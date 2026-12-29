@@ -15,7 +15,7 @@ const MAX_BODY: usize = 65_536;
 const MAX_RECENT: usize = 10;
 const HTML: &str = include_str!("platform.html");
 
-fn home_dir() -> Result<PathBuf> {
+pub(crate) fn home_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("BUSINESS_ENGINE_HOME") {
         let path = std::path::absolute(dir)?;
         fs::create_dir_all(&path)?;
@@ -90,26 +90,35 @@ fn record_project(db: &Connection, name: &str, path: &Path, spec_version: &str) 
     Ok(entry)
 }
 
-fn project_db_path(dir: &Path, spec: &Value) -> (String, PathBuf, i64) {
+fn project_db_path(dir: &Path, spec: &Value) -> Result<(String, PathBuf, i64)> {
     let has_payments = spec["payments"]
         .as_array()
         .is_some_and(|arr| !arr.is_empty());
     if has_payments {
+        // 平台只管理目前專案自己的可攜資料，固定目錄由該成品 CLI 管理。
+        for name in [".payment-demo", ".payment-standalone"] {
+            match dir.join(name).symlink_metadata() {
+                Ok(metadata) if metadata.is_dir() => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Ok(_) => return Err("invalid project database directory".into()),
+                Err(error) => return Err(error.into()),
+            }
+        }
         let demo = dir.join(".payment-demo/demo.sqlite");
         if demo.exists() {
-            return ("demo".into(), demo, 0x41424544);
+            return Ok(("demo".into(), demo, 0x41424544));
         }
         let standalone = dir.join(".payment-standalone/business.sqlite");
         if standalone.exists() {
-            return ("standalone".into(), standalone, 0x41424553);
+            return Ok(("standalone".into(), standalone, 0x41424553));
         }
-        ("demo".into(), demo, 0x41424544)
+        Ok(("demo".into(), demo, 0x41424544))
     } else {
-        (
+        Ok((
             "data_entity".into(),
             dir.join(".app-data/app.sqlite"),
             0x41424545,
-        )
+        ))
     }
 }
 
@@ -456,7 +465,7 @@ fn handle(
                 return Ok(());
             };
             let spec = read_at(&dir)?;
-            let (mode, db_path, marker) = project_db_path(&dir, &spec);
+            let (mode, db_path, marker) = project_db_path(&dir, &spec)?;
             let exists = fs::symlink_metadata(&db_path).is_ok_and(|m| m.is_file());
             let backup_path = db_path.with_file_name("backup.sqlite");
             let backup_exists = fs::symlink_metadata(&backup_path).is_ok_and(|m| m.is_file());
@@ -528,7 +537,7 @@ fn handle(
                 return Ok(());
             };
             let spec = read_at(&dir)?;
-            let (_mode, db_path, _marker) = project_db_path(&dir, &spec);
+            let (_mode, db_path, marker) = project_db_path(&dir, &spec)?;
             if !fs::symlink_metadata(&db_path).is_ok_and(|m| m.is_file()) {
                 json_reply(
                     stream,
@@ -545,6 +554,12 @@ fn handle(
                     &json!({"error": "backup already exists"}),
                 )?;
                 return Ok(());
+            }
+            if marker != 0x41424545 {
+                if let Err(err) = verify_sqlite_backup(&db_path, marker) {
+                    json_reply(stream, "400 Bad Request", &json!({"error": err.to_string()}))?;
+                    return Ok(());
+                }
             }
             let conn = Connection::open(&db_path)?;
             let escaped = backup_path.to_string_lossy().replace('\'', "''");
@@ -570,7 +585,7 @@ fn handle(
                 return Ok(());
             };
             let spec = read_at(&dir)?;
-            let (_mode, db_path, marker) = project_db_path(&dir, &spec);
+            let (_mode, db_path, marker) = project_db_path(&dir, &spec)?;
             let backup_path = db_path.with_file_name("backup.sqlite");
             if let Err(err) = verify_sqlite_backup(&backup_path, marker) {
                 json_reply(

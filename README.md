@@ -72,7 +72,7 @@ cargo run --locked
 
 ## Runtime MCP
 
-展示程式與 Runtime MCP 使用相同工作目錄的 `.payment-demo/demo.sqlite`。以環境變數 `DEMO_ROLE` 選擇模擬身分，執行 `payment-demo mcp`。sales 可用 list_orders，manager 另可用 get_revenue_report。此為本機展示身分，不提供正式身分驗證。報表支援 1980 年以後台北時間，起日包含，迄日不包含。
+展示程式與 Runtime MCP 使用同一份展示 SQLite。以環境變數 `DEMO_ROLE` 選擇模擬身分，執行 `payment-demo mcp`。使用可攜展示資料時，從該工作目錄執行 `payment-demo --portable mcp`。sales 可用 list_orders，manager 另可用 get_revenue_report。此為本機模擬身分。報表支援 1980 年以後台北時間，起日包含，迄日不包含。
 
 `generate_seed` 在記憶體內建立展示資料並回傳核對數字。`launch_preview` 重新從內建模板編譯，在獨立暫存目錄開啟回環預覽，下一次啟動或 stdio 結束時清理。兩者都不接受外部資料庫、端點或憑證。
 
@@ -84,7 +84,11 @@ cargo run --locked
 
 ## 展示資料維護
 
-執行檔預設啟動展示並開啟瀏覽器，設定 `DEMO_HEADLESS=1` 可略過自動開啟。請固定工作目錄，更新執行檔時保留 `.payment-demo/`。停止同目錄的展示與 MCP 後執行以下指令。
+執行檔預設啟動展示並開啟瀏覽器，設定 `DEMO_HEADLESS=1` 可略過自動開啟。固定資料根是使用者家目錄下的 `.ai-business-engine`（Windows 為 `%USERPROFILE%\.ai-business-engine`），也可用絕對路徑的 `BUSINESS_ENGINE_HOME` 指定。展示資料位於 `apps/<專案識別碼>/demo/demo.sqlite`，standalone 資料位於 `apps/<專案識別碼>/standalone/business.sqlite`。工作目錄和執行檔位置變更後會沿用固定資料。相同專案識別碼的成品共用該應用資料。需要獨立資料的副本應使用不同專案識別碼或不同可攜目錄。
+
+如果啟動目錄存在該模式的舊目錄（`.payment-demo` 或 `.payment-standalone`），程式會先停止並提示選擇。用 `payment-demo --portable` 或 `payment-demo --portable standalone` 使用工作目錄的資料。用 `payment-demo --user-data` 或 `payment-demo --user-data standalone` 明確使用固定目錄。即使兩處已有資料也要明確選擇，程式保留兩處資料供使用者處理。
+
+停止連接同一展示庫的程式和 MCP 後執行以下指令。維護可攜資料時，在 `demo` 前加上 `--portable`。工作目錄有舊資料但要維護固定庫時，在 `demo` 前加上 `--user-data`。
 
 - `payment-demo demo --backup` 建立一致的 backup.sqlite。既有備份須先移出。
 - `payment-demo demo --reset` 顯示目標後，輸入 YES 才用固定種子重建。
@@ -100,11 +104,13 @@ Windows ARM64 需先驗證原生 Rust、Node 和瀏覽器工具鏈。macOS x64 �
 
 在 revenue 報表加入 `"export":["csv","xlsx"]` 並個別授予角色 `revenue.read` 與 `revenue.export`。下載使用 `GET /revenue/csv?start=2026-01-31&end=2026-02-02` 或將 csv 改成 xlsx。系統重查授權每日總額，最多 3,660 列，超出請縮小期間。檔案省略訂單識別碼及個資，稽核表僅記錄操作識別、格式與筆數等必要資訊。
 
-`payment-demo standalone` 使用獨立的 `.payment-standalone/business.sqlite`，不載入展示訂單，限 sales 身分。展示庫不可用作單機資料庫。可選的 server 建置與設定見 [PostgreSQL 文件](POSTGRES.md)，缺少設定時會停止。
+`payment-demo standalone` 使用獨立的單機資料目錄，從空庫啟動，限 sales 身分。成品會核對資料庫的模式識別。可選的 server 建置與設定見 [PostgreSQL 文件](POSTGRES.md)，缺少設定時會停止。
 
 ## Studio
 
 直接執行 `business-engine`（或 `business-engine platform`）可啟動獨立平台入口，顯示首頁儀表板、建立／開啟專案、最近專案與系統設定。尚未開放的模組於導覽明確標示「尚未開放」，`payment-demo` 仍維持為可獨立執行的展示成品。平台預設將偏好與最近專案存於使用者目錄下的 `.ai-business-engine/preferences.sqlite`（可用 `BUSINESS_ENGINE_HOME` 指定資料目錄，或用 `BUSINESS_ENGINE_STUDIO_PREFERENCES` 指定偏好資料庫）。
+
+平台的資料庫面板管理目前專案目錄中的可攜資料。固定目錄的展示資料由成品命令列備份、重置與還原。Builder 與 Studio 的預覽資料庫使用各自的暫存目錄。
 
 在展示專案目錄執行 `business-engine studio`，以拖拉或上移、下移調整首頁積木。統計卡片與趨勢圖可選擇實收、退款或淨收款。預覽使用隔離的種子資料與相同 Vue 元件。儲存僅更新規格，不覆寫生成成品。偵測到其他工具已儲存的版本時會拒絕寫入，請重新啟動編輯器讀取最新版本。測試時以 `node templates/web/studio-check.mjs 預覽網址` 驗證拖拉、綁定與版本衝突，僅在拋棄式專案執行此測試。
 

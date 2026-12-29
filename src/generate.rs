@@ -467,6 +467,7 @@ fn isolated(studio: bool) -> Result<(tempfile::TempDir, Command)> {
     let mut cmd = Command::new(bin);
     cmd.current_dir(dir)
         .env_clear()
+        .env("BUSINESS_ENGINE_HOME", dir.join("user-data"))
         .env("DEMO_ROLE", "manager")
         .env("DEMO_HEADLESS", "1")
         .stdin(Stdio::null())
@@ -613,13 +614,7 @@ pub fn studio() -> Result<()> {
     let (_temp, mut cmd) = isolated(true)?;
     let preferences = match std::env::var_os("BUSINESS_ENGINE_STUDIO_PREFERENCES") {
         Some(path) => std::path::absolute(path)?,
-        None => {
-            let dir = std::env::home_dir()
-                .ok_or("could not locate the user directory")?
-                .join(".ai-business-engine");
-            fs::create_dir_all(&dir)?;
-            dir.join("preferences.sqlite")
-        }
+        None => super::platform::home_dir()?.join("preferences.sqlite"),
     };
     cmd.env("STUDIO_PREFERENCES", preferences)
         .env("PROJECT", std::env::current_dir()?)

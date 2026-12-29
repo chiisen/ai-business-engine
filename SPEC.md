@@ -299,7 +299,9 @@ SQLite 使用支援 STRICT 的版本，每條連線啟用外鍵。評估 WAL 與
 - Demo 固定種子和基準日期，重置前確認資料庫屬於展示環境。重置後訂單數與報表數字可重現。
 - 生成專案鎖定相依版本。發行前檢查格式、型別、測試、依賴漏洞及密鑰外洩。以 OWASP ASVS 適用條目規劃驗收，尚未進行合規評估。
 
-**現況與限制**：平台偏好存於使用者資料目錄，金流成品目前使用啟動工作目錄下的 `.payment-demo` 或 `.payment-standalone`。固定資料目錄與可攜模式的取捨仍待確認。變更前須先驗證舊資料辨識、備份與復原，不能因啟動位置改變而誤判資料遺失。
+金流成品的固定資料根為使用者家目錄下的 `.ai-business-engine`，可用絕對路徑的 `BUSINESS_ENGINE_HOME` 指定。成品以規格的專案識別碼及執行模式選擇資料目錄。展示和 Runtime MCP 共用 `apps/<專案識別碼>/demo`，standalone 使用 `apps/<專案識別碼>/standalone`。平台資料庫面板僅操作目前專案目錄內的可攜資料，Builder 與 Studio 預覽使用隔離暫存資料。
+
+工作目錄內出現同模式的舊資料目錄時，預設啟動須停止並提示以 `--portable` 或 `--user-data` 明確選擇。兩處並存時，同樣要求明確選擇。程式保留原有位置的資料供使用者處理。
 
 ### 命令列介面（CLI）
 
@@ -316,6 +318,7 @@ SQLite 使用支援 STRICT 的版本，每條連線啟用外鍵。評估 WAL 與
 | `payment-demo mcp` | 以 stdio 啟動 Runtime MCP，連接同一份展示資料，不開瀏覽器 | 本機 |
 | `payment-demo demo --reset` | 顯示目標與資料影響，確認後僅重置展示資料庫 | 本機 |
 | `payment-demo standalone` | 使用獨立的本機 SQLite 業務資料，不載入展示資料 | 本機 |
+| `payment-demo --portable [模式]`、`payment-demo --user-data [模式]` | 分別選擇工作目錄或使用者固定目錄，旗標位於模式前 | 本機 SQLite |
 | `payment-demo server` | 以伺服器設定連接 PostgreSQL，要求明確的網路與身分驗證設定 | 選配 server 功能，限隔離驗證 |
 
 不同模式使用獨立資料目錄與憑證。缺少設定或模式未支援時回傳非零結束碼，禁止自動改連其他資料庫。密鑰不得放在命令列引數。CLI、Studio 和 MCP 應共用相同的驗證與衝突處理規則。

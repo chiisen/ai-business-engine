@@ -13,7 +13,15 @@ use std::sync::{Arc, Mutex};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let id = "00000000-0000-0000-0000-000000000001";
-    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let mut args = std::env::args().skip(1).collect::<Vec<_>>();
+    let location = match args.first().map(String::as_str) {
+        Some("--portable") => storage::DataLocation::Portable,
+        Some("--user-data") => storage::DataLocation::User,
+        _ => storage::DataLocation::Default,
+    };
+    if !matches!(location, storage::DataLocation::Default) {
+        args.remove(0);
+    }
     if args == ["server"] {
         #[cfg(feature = "server")]
         return server::start()
@@ -93,27 +101,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => return Err("set DEMO_ROLE to sales or manager".into()),
         }
     };
-    let dir = std::path::Path::new(if standalone {
-        ".payment-standalone"
-    } else {
-        ".payment-demo"
-    });
+    let path = storage::database_path(standalone, location)?;
+    let dir = path.parent().unwrap();
     let marker = if standalone { 0x41424553 } else { 0x41424544 };
-    if !dir.exists() {
-        std::fs::create_dir(dir)?;
-    }
-    if !dir.symlink_metadata()?.is_dir() {
-        return Err("invalid demo directory".into());
-    }
-    let path = dir.join(if standalone {
-        "business.sqlite"
-    } else {
-        "demo.sqlite"
-    });
-    if path.is_symlink() {
-        return Err("invalid database path".into());
-    }
-    if path.exists() {
+    let existing = storage::regular_or_missing(&path)?;
+    if existing {
         let check = rusqlite::Connection::open_with_flags(
             &path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -122,15 +114,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("not a demo database".into());
         }
     }
-    if !review && args.len() == 2 && !path.exists() {
+    if !review && args.len() == 2 && !existing {
         return Err("no existing demo database".into());
     }
+    std::fs::create_dir_all(dir)?;
+    let lock_path = dir.join("demo.lock");
+    storage::regular_or_missing(&lock_path)?;
     let lock = std::fs::File::options()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(dir.join("demo.lock"))?;
+        .open(lock_path)?;
     {
         if !review && args.len() == 2 {
             lock.try_lock()?
@@ -189,6 +184,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let preferences = std::env::var_os("STUDIO_PREFERENCES")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| dir.join("preferences.sqlite"));
+    storage::regular_or_missing(&preferences)?;
     let routes = router(app)
         .merge(preferences::routes(&preferences)?)
         .route(
