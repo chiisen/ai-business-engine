@@ -339,7 +339,7 @@ SQLite 使用支援 STRICT 的版本，每條連線啟用外鍵。評估 WAL 與
 
 平台與展示成品分別打包為 `ai-business-engine` 和 `payment-demo`，各附啟動說明、第三方授權及 SHA-256。以 [Native 驗收紀錄](https://github.com/chiisen/ai-business-engine/actions/runs/52234503047) 為基準，已驗收 Windows x64、macOS ARM64、Linux x64 兩種成品。新生成範本不可直接沿用這份結果。
 
-[Quality](.github/workflows/check.yml) 驗證主分支與 PR，[Native](.github/workflows/native.yml) 負責原生建置及受保護發行。現有依賴與機密掃描有自測紀錄，尚未完整納入發行阻擋條件。目標是對同一發行提交核對必要檢查，證據不足或失敗即停止。詳見 [安全審查與放行條件](SECURITY.md)。發布核准、獨立審查與正式交易開通必須分開決定。
+[Quality](.github/workflows/check.yml) 驗證主分支與 PR，[Native](.github/workflows/native.yml) 負責原生建置及受保護發行。Native 重用 Quality，核對同一提交的品質、資料庫、依賴與機密掃描結果，證據不足或失敗即停止發行。詳見 [安全審查與放行條件](SECURITY.md)。發布核准、獨立審查與正式交易開通必須分開決定。
 
 ## 14. 開發階段與驗收條件
 

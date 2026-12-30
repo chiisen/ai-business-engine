@@ -6,6 +6,8 @@ on:
 permissions:
   contents: read
 jobs:
+  quality:
+    uses: ./.github/workflows/check.yml
   native:
     strategy:
       fail-fast: false
@@ -46,7 +48,7 @@ jobs:
           if-no-files-found: error
   approval-policy:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: native
+    needs: [native, quality]
     runs-on: ubuntu-24.04
     steps:
       - name: Require protected release environment
