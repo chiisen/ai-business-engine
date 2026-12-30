@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 
 def unpack(archive, executable, dest):
@@ -70,6 +71,8 @@ with tempfile.TemporaryDirectory() as tmp:
     mode='release' if package else 'debug'
     subprocess.run(['cargo','build','--locked','-q']+(['--release'] if package else []),cwd=out,check=True)
     binary=out / ('target/'+mode+'/payment-demo'+suffix)
+    if os.environ.get('ABE_TEST_IDENTITY') == '1':
+        subprocess.run([sys.executable, 'postgres/identity_ci.py', str(out)], check=True)
     if package:
         from zipfile import ZipFile, ZIP_DEFLATED
         from hashlib import sha256

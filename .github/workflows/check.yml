@@ -3,7 +3,7 @@ on:
   workflow_call:
   pull_request:
   push:
-    branches: [main, verify/issue-59]
+    branches: [main, verify/issue-59, verify/issue-72]
 permissions:
   contents: read
 jobs:
@@ -34,8 +34,14 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit
           ./node_modules/.bin/playwright install chromium
-      - name: Generate twice and test the standalone app
-        run: python3 tests/browser.py
+      - name: Generate twice and test standalone and isolated identity services
+        env:
+          ABE_TEST_IDENTITY: '1'
+        run: |
+          test -x "$(pg_config --bindir)/initdb"
+          python3 -m venv .identity
+          .identity/bin/pip install 'psycopg[binary]==3.3.11' 'PyJWT[crypto]==2.10.1'
+          .identity/bin/python tests/browser.py
       - name: Compare isolated and standalone entity pages
         run: python3 tests/pages.py
       - id: source
