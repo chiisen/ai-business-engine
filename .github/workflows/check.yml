@@ -3,7 +3,7 @@ on:
   workflow_call:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, verify/issue-59]
 permissions:
   contents: read
 jobs:
@@ -36,6 +36,8 @@ jobs:
           ./node_modules/.bin/playwright install chromium
       - name: Generate twice and test the standalone app
         run: python3 tests/browser.py
+      - name: Compare isolated and standalone entity pages
+        run: python3 tests/pages.py
       - id: source
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   database:

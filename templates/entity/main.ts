@@ -1,5 +1,5 @@
 import '@fontsource-variable/noto-sans-tc/index.css'
-import { createApp, h, nextTick, ref, watchEffect } from 'vue'
+import { createApp, defineComponent, h, nextTick, ref, watchEffect } from 'vue'
 import { language, t } from './i18n'
 import { settings } from './settings'
 import './style.css'
@@ -12,7 +12,8 @@ type EntitySpec = {
   references?: Record<string, string>
   state?: { field: string; initial: string }
 }
-type AppSpec = { project: string; entities: EntitySpec[] }
+type Page = { id: string; title: string; blocks: { type: string; source?: string; permission?: string }[] }
+type AppSpec = { project: string; entities: EntitySpec[]; pages: Page[] }
 type RecordRow = Record<string, unknown> & { id: string }
 
 async function call<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
@@ -35,9 +36,82 @@ createApp({
     const showingSettings = ref(false)
     const heading = ref<HTMLElement>()
     const settingsBtn = ref<HTMLButtonElement>()
-    const spec = ref<AppSpec>({ project: '', entities: [] })
+    const spec = ref<AppSpec>({ project: '', entities: [], pages: [] })
     const permissions = ref<string[]>([])
-    const active = ref('')
+    const route = ref(location.hash.slice(1))
+    const ready = ref(false)
+    const failed = ref(false)
+    const label = (zh: string, en: string) => (language.value === 'en' ? en : zh)
+    const tables = (page: Page) => page.blocks.filter(block =>
+      block.type === 'data_table' && block.source && block.source === block.permission &&
+      permissions.value.includes(block.source))
+    const pages = () => spec.value.pages.filter(page => tables(page).length)
+    const selected = () => route.value ? pages().find(p => p.id === route.value) : pages()[0]
+    const title = () => showingSettings.value ? t('settings') :
+      selected()?.title || spec.value.project || label('資料管理', 'Data manager')
+    watchEffect(() => { document.title = title() })
+    window.addEventListener('hashchange', async () => {
+      route.value = location.hash.slice(1)
+      showingSettings.value = false
+      await nextTick()
+      heading.value?.focus()
+    })
+    async function init() {
+      try {
+        spec.value = await call<AppSpec>('/spec')
+        permissions.value = await call<string[]>('/permissions')
+        ready.value = true
+      } catch {
+        failed.value = true
+      }
+    }
+    void init()
+
+    async function openSettings(show: boolean) {
+      showingSettings.value = show
+      await nextTick()
+      if (show) heading.value?.focus()
+      else settingsBtn.value?.focus()
+    }
+
+    return () => {
+      const selectedPage = selected()
+      return [
+        h('header', [
+          h('div', [
+            h('small', spec.value.project),
+            h('h1', { ref: heading, tabindex: -1 }, title())
+          ]),
+          showingSettings.value
+            ? h('button', { type: 'button', onClick: () => openSettings(false) }, t('back'))
+            : h('button', { type: 'button', ref: settingsBtn, onClick: () => openSettings(true) }, t('settings'))
+        ]),
+        showingSettings.value ? renderSettings() : null,
+        h('div', { hidden: showingSettings.value, class: 'entity-pages' }, [
+          h('nav', { 'aria-label': label('頁面', 'Pages') }, pages().map(p =>
+            h('a', { href: '#' + p.id, 'aria-current': selectedPage === p ? 'page' : undefined }, p.title))),
+          failed.value ? h('p', { role: 'alert' }, label('無法讀取頁面。', 'Could not load pages.'))
+            : !ready.value ? h('p', { role: 'status' }, t('loading'))
+            : !selectedPage ? h('p', { role: 'alert' }, label('頁面不存在或無權檢視。', 'Page unavailable.'))
+            : tables(selectedPage).map((block, index) => {
+              const entity = spec.value.entities.find(e => e.id + '.list' === block.source)
+              return entity && h(EntityTable, {
+                key: selectedPage.id + ':' + index, entity, permissions: permissions.value
+              })
+            })
+        ])
+      ]
+    }
+  }
+}).mount('#app')
+
+// 每個積木各自持有查詢和表單，切換偏好設定時保留元件。
+const EntityTable = defineComponent({
+  props: {
+    entity: { type: Object as () => EntitySpec, required: true },
+    permissions: { type: Array as () => string[], required: true }
+  },
+  setup(props) {
     const rows = ref<RecordRow[]>([])
     const query = ref('')
     const page = ref(1)
@@ -48,18 +122,13 @@ createApp({
     const draft = ref<Record<string, string | boolean>>({})
 
     const label = (zh: string, en: string) => (language.value === 'en' ? en : zh)
-    const current = () => spec.value.entities.find(e => e.id === active.value)
-    const can = (op: string) => permissions.value.includes(`${active.value}.${op}`)
+    const current = () => props.entity
+    const can = (op: string) => props.permissions.includes(`${props.entity.id}.${op}`)
     const editableFields = () => {
       const e = current()
       if (!e) return []
       return Object.entries(e.fields).filter(([k]) => !['id', 'tenant_id', 'owner_id'].includes(k))
     }
-    const title = () =>
-      showingSettings.value ? t('settings') : spec.value.project || label('資料管理', 'Data manager')
-    watchEffect(() => {
-      document.title = title()
-    })
 
     function resetDraft() {
       editingId.value = ''
@@ -76,29 +145,25 @@ createApp({
       busy.value = true
       status.value = ''
       try {
-        if (!spec.value.entities.length) {
-          spec.value = await call<AppSpec>('/spec')
-          permissions.value = await call<string[]>('/permissions')
-          const first = spec.value.entities.find(e => permissions.value.includes(`${e.id}.list`))
-          active.value = first?.id || spec.value.entities[0]?.id || ''
-          resetDraft()
-        }
-        if (!active.value || !can('list')) {
+        if (!can('list')) {
           rows.value = []
           return
         }
         const data = await call<{ items: RecordRow[]; more: boolean }>(
-          `/entities/${encodeURIComponent(active.value)}?page=${target}&q=${encodeURIComponent(query.value)}`
+          `/entities/${encodeURIComponent(props.entity.id)}?page=${target}&q=${encodeURIComponent(query.value)}`
         )
         rows.value = data.items
         more.value = data.more
         page.value = target
       } catch {
+        rows.value = []
+        more.value = false
         status.value = label('無法讀取資料。', 'Could not load records.')
       } finally {
         busy.value = false
       }
     }
+    resetDraft()
     void load(1)
 
     async function submit() {
@@ -155,52 +220,15 @@ createApp({
     async function remove(row: RecordRow) {
       if (!confirm(label('確定刪除此筆資料？', 'Delete this record?'))) return
       try {
-        await call(`/entities/${encodeURIComponent(active.value)}/${encodeURIComponent(row.id)}`, 'DELETE')
+        await call(`/entities/${encodeURIComponent(props.entity.id)}/${encodeURIComponent(row.id)}`, 'DELETE')
         await load(page.value)
       } catch {
         status.value = label('刪除失敗。', 'Delete failed.')
       }
     }
 
-    async function openSettings(show: boolean) {
-      showingSettings.value = show
-      await nextTick()
-      if (show) heading.value?.focus()
-      else settingsBtn.value?.focus()
-    }
-
-    return () => [
-      h('header', [
-        h('div', [
-          h('small', 'BUSINESS ENGINE'),
-          h('h1', { ref: heading, tabindex: -1 }, title())
-        ]),
-        showingSettings.value
-          ? h('button', { type: 'button', onClick: () => openSettings(false) }, t('back'))
-          : h('button', { type: 'button', ref: settingsBtn, onClick: () => openSettings(true) }, t('settings'))
-      ]),
-      showingSettings.value ? renderSettings() : null,
-      h('div', { hidden: showingSettings.value }, [
-        h(
-          'nav',
-          { 'aria-label': label('資料實體', 'Entities') },
-          spec.value.entities.map(e =>
-            h(
-              'button',
-              {
-                type: 'button',
-                'aria-current': active.value === e.id ? 'page' : 'false',
-                onClick: () => {
-                  active.value = e.id
-                  query.value = ''
-                  resetDraft()
-                  void load(1)
-                }
-              },
-              e.id
-            )
-          )
-        ),
+    return () => h('div', { 'data-entity': props.entity.id }, [
+        h('h2', props.entity.id),
         status.value ? h('p', { role: 'alert' }, status.value) : null,
         current() && (can('create') || (editingId.value && can('update')))
           ? h('section', [
@@ -270,6 +298,7 @@ createApp({
           ),
           busy.value
             ? h('p', { role: 'status' }, t('loading'))
+            : status.value && !rows.value.length ? null
             : !rows.value.length
               ? h('p', { role: 'status' }, label('查無資料', 'No records found'))
               : h(
@@ -304,6 +333,5 @@ createApp({
           ])
         ])
       ])
-    ]
   }
-}).mount('#app')
+})
