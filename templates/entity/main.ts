@@ -10,6 +10,7 @@ type EntitySpec = {
   required?: string[]
   unique?: (string | string[])[]
   references?: Record<string, string>
+  state?: { field: string; initial: string }
 }
 type AppSpec = { project: string; entities: EntitySpec[] }
 type RecordRow = Record<string, unknown> & { id: string }
@@ -66,6 +67,8 @@ createApp({
       for (const [k, ty] of editableFields()) {
         next[k] = ty === 'boolean' ? false : ''
       }
+      const state = current()?.state
+      if (state) next[state.field] = state.initial
       draft.value = next
     }
 

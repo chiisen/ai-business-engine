@@ -47,6 +47,14 @@ pub fn validate(s: &Value) -> Result<(), String> {
                 return Err(format!("/entities/{i}/fields/{field}: expected uuid"));
             }
         }
+        if let Some(state) = e.get("state") {
+            if !items(&s["payments"]).is_empty() || !items(&s["reports"]).is_empty() {
+                return Err(format!("/entities/{i}/state: requires entity CRUD"));
+            }
+            if e["fields"][string(&state["field"])] != "string" {
+                return Err(format!("/entities/{i}/state/field: expected string field"));
+            }
+        }
         if let Some(req) = e.get("required").and_then(Value::as_array) {
             for (j, field) in req.iter().enumerate() {
                 if e["fields"].get(string(field)).is_none() {

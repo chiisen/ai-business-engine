@@ -71,6 +71,9 @@ fn entity_crud_and_permissions() {
                 obj.insert(k.clone(), sample_value(ty.as_str().unwrap(), 1));
             }
         }
+        if let Some(field) = target["state"]["field"].as_str() {
+            obj.remove(field);
+        }
         create_record(&app, name, Value::Object(obj.clone())).unwrap();
         let listed = list_records(&app, name, Filter::default()).unwrap().0;
         assert_eq!(listed["total"], 1);
@@ -95,20 +98,16 @@ fn entity_crud_and_permissions() {
             let mut dup = obj.clone();
             dup.insert("id".into(), json!("00000000-0000-0000-0000-000000000102"));
             assert_eq!(
-                create_record(&app, name, Value::Object(dup))
-                    .unwrap_err()
-                    .0,
+                create_record(&app, name, Value::Object(dup)).unwrap_err().0,
                 StatusCode::CONFLICT
             );
         }
 
         // Update & delete succeed for authorized owner/tenant.
-        if let Some((k, ty)) = target["fields"]
-            .as_object()
-            .unwrap()
-            .iter()
-            .find(|(k, _)| !matches!(k.as_str(), "id" | "tenant_id" | "owner_id"))
-        {
+        if let Some((k, ty)) = target["fields"].as_object().unwrap().iter().find(|(k, _)| {
+            !matches!(k.as_str(), "id" | "tenant_id" | "owner_id")
+                && target["state"]["field"] != k.as_str()
+        }) {
             let mut patch = Map::new();
             patch.insert(k.clone(), sample_value(ty.as_str().unwrap(), 2));
             update_record(&app, name, rec_id, Value::Object(patch)).unwrap();
@@ -154,6 +153,9 @@ fn entity_crud_and_permissions() {
                 if !matches!(k.as_str(), "id" | "tenant_id" | "owner_id") {
                     obj.insert(k.clone(), sample_value(ty.as_str().unwrap(), 999));
                 }
+            }
+            if let Some(field) = child["state"]["field"].as_str() {
+                obj.remove(field);
             }
             assert_eq!(
                 create_record(&app, child_name, Value::Object(obj))

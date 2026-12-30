@@ -8,6 +8,11 @@ use std::{collections::BTreeMap, fs, path::Path, process::Command};
 type Files = BTreeMap<String, String>;
 const OUT: &str = "generated";
 const MANIFEST: &str = ".manifest.json";
+
+#[cfg(test)]
+#[path = "../tests/generated/entity_state.rs"]
+mod entity_state;
+
 pub fn hash(s: &str) -> String {
     Sha256::digest(s.as_bytes())
         .iter()

@@ -5,7 +5,7 @@ use axum::{
     routing::get,
 };
 use rusqlite::{
-    Connection, params_from_iter,
+    Connection, OptionalExtension, params_from_iter,
     types::{Value as SqlValue, ValueRef},
 };
 use serde::Deserialize;
@@ -165,6 +165,29 @@ fn to_sql(field: &str, ty: &str, required: bool, raw: Option<&Value>) -> Result<
     }
 }
 
+fn rule_error(entity: &Value, rule: &str) -> Error {
+    let index = SPEC["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|item| item["id"] == entity["id"])
+        .unwrap();
+    error(
+        StatusCode::BAD_REQUEST,
+        &format!("/entities/{index}/{rule}: invalid value"),
+    )
+}
+
+fn write_error(entity: &Value, err: rusqlite::Error) -> Error {
+    // 不透露其他租戶是否持有目標紀錄。
+    if err.sqlite_error().is_some_and(|e| e.extended_code.get() == 787)
+        && entity.get("references").is_some()
+    {
+        return rule_error(entity, "references");
+    }
+    map_db_err(err)
+}
+
 fn map_db_err(err: rusqlite::Error) -> Error {
     if let rusqlite::Error::SqliteFailure(f, _) = err {
         match f.extended_code.get() {
@@ -286,6 +309,15 @@ pub fn create_record(app: &App, entity_name: &str, payload: Value) -> Response {
         .map(str::to_owned)
         .ok_or_else(|| error(StatusCode::BAD_REQUEST, "valid uuid id required"))?;
 
+    let state = &entity["state"];
+    if let Some(field) = state["field"].as_str() {
+        if obj
+            .get(field)
+            .is_some_and(|value| value != &state["initial"])
+        {
+            return Err(rule_error(entity, "state/initial"));
+        }
+    }
     let mut cols = Vec::new();
     let mut vals = Vec::new();
     for (k, ty_val) in fields {
@@ -294,6 +326,7 @@ pub fn create_record(app: &App, entity_name: &str, payload: Value) -> Response {
             "id" => SqlValue::Text(record_id.clone()),
             "tenant_id" => SqlValue::Text(id.tenant.clone()),
             "owner_id" => SqlValue::Text(id.user.clone()),
+            _ if state["field"] == k.as_str() => to_sql(k, ty, true, Some(&state["initial"]))?,
             _ => to_sql(k, ty, is_required(entity, k), obj.get(k))?,
         };
         cols.push(format!("\"{k}\""));
@@ -314,7 +347,7 @@ pub fn create_record(app: &App, entity_name: &str, payload: Value) -> Response {
         ),
         params_from_iter(vals.iter()),
     )
-    .map_err(map_db_err)?;
+    .map_err(|err| write_error(entity, err))?;
     Ok(Json(json!({ "id": record_id })))
 }
 
@@ -353,11 +386,36 @@ pub fn update_record(app: &App, entity_name: &str, record_id: &str, payload: Val
         vals.push(SqlValue::Text(owner.to_owned()));
         where_sql.push_str(&format!(" AND \"owner_id\" = ?{}", vals.len()));
     }
-    let db = app
+    let mut db = app
         .db
         .lock()
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "lock failed"))?;
-    let changed = db
+    // 在同一交易及授權範圍內檢查舊狀態，避免並行寫入繞過轉移限制。
+    let tx = db.transaction().map_err(map_db_err)?;
+    let state = &entity["state"];
+    if let Some(field) = state["field"].as_str() {
+        if let Some(next) = obj.get(field) {
+            let current: Option<String> = tx
+                .query_row(
+                    &format!("SELECT \"{field}\" FROM \"{entity_name}\" WHERE {where_sql}"),
+                    params_from_iter(vals.iter()),
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(map_db_err)?
+                .ok_or_else(|| error(StatusCode::NOT_FOUND, "record not found"))?;
+            let allowed = current.as_deref().is_some_and(|from| {
+                next == from
+                    || state["transitions"][from]
+                        .as_array()
+                        .is_some_and(|to| to.contains(next))
+            });
+            if !allowed {
+                return Err(rule_error(entity, "state/transitions"));
+            }
+        }
+    }
+    let changed = tx
         .execute(
             &format!(
                 "UPDATE \"{entity_name}\" SET {} WHERE {where_sql}",
@@ -365,7 +423,8 @@ pub fn update_record(app: &App, entity_name: &str, record_id: &str, payload: Val
             ),
             params_from_iter(vals.iter()),
         )
-        .map_err(map_db_err)?;
+        .map_err(|err| write_error(entity, err))?;
+    tx.commit().map_err(map_db_err)?;
     if changed == 0 {
         return Err(error(StatusCode::NOT_FOUND, "record not found"));
     }

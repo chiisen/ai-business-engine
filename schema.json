@@ -113,6 +113,24 @@
               ]
             }
           },
+          "state": {
+            "type": "object",
+            "required": ["field", "initial", "transitions"],
+            "additionalProperties": false,
+            "properties": {
+              "field": { "$ref": "#/$defs/id" },
+              "initial": { "$ref": "#/$defs/id" },
+              "transitions": {
+                "type": "object",
+                "propertyNames": { "$ref": "#/$defs/id" },
+                "additionalProperties": {
+                  "type": "array",
+                  "items": { "$ref": "#/$defs/id" },
+                  "uniqueItems": true
+                }
+              }
+            }
+          },
           "references": {
             "type": "object",
             "propertyNames": {
