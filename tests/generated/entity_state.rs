@@ -32,18 +32,39 @@ fn generated_entity_state() -> Result<()> {
                 .starts_with(path)
         );
     }
-    let mut files = render(&spec)?;
-    migrations::generate(&spec, &Files::new(), &mut files)?;
-    files
-        .get_mut("src/checks.rs")
-        .unwrap()
-        .push_str(include_str!("state_checks.rs"));
-    let dir = tempfile::tempdir()?;
-    for (name, data) in files {
-        let path = dir.path().join(name);
-        fs::create_dir_all(path.parent().unwrap())?;
-        fs::write(path, data)?;
+    check_generated(&spec, include_str!("state_checks.rs"))
+}
+
+#[test]
+fn generated_entity_reports() -> Result<()> {
+    for source in [
+        include_str!("../../examples/crm.json"),
+        include_str!("../../examples/inventory.json"),
+    ] {
+        let mut spec = business_engine::parse(source)?;
+        for path in [
+            "/reports/0/source",
+            "/reports/0/filter/field",
+            "/reports/0/group_by",
+        ] {
+            let mut invalid = spec.clone();
+            *invalid.pointer_mut(path).unwrap() = json!("unknown.list");
+            assert!(business_engine::validate(&invalid).is_err());
+            *invalid.pointer_mut(path).unwrap() = json!("bad; DROP TABLE customers");
+            assert!(business_engine::validate(&invalid).is_err());
+        }
+        spec["roles"]["report_only"] = json!({
+            "scope": "tenant",
+            "allow": [spec["reports"][0]["permission"]]
+        });
+        business_engine::validate(&spec)?;
+        check_generated(&spec, include_str!("report_checks.rs"))?;
     }
+    Ok(())
+}
+
+fn check_generated(spec: &Value, checks: &str) -> Result<()> {
+    let dir = build_fixture(spec, checks)?;
     assert!(
         Command::new("cargo")
             .args(["test", "--locked", "--lib"])
@@ -51,5 +72,38 @@ fn generated_entity_state() -> Result<()> {
             .status()?
             .success()
     );
+    Ok(())
+}
+
+fn build_fixture(spec: &Value, checks: &str) -> Result<tempfile::TempDir> {
+    let mut files = render(spec)?;
+    migrations::generate(spec, &Files::new(), &mut files)?;
+    files.get_mut("src/checks.rs").unwrap().push_str(checks);
+    let dir = tempfile::tempdir()?;
+    for (name, data) in files {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, data)?;
+    }
+    Ok(dir)
+}
+
+#[test]
+#[ignore = "requires Node, npm and Playwright Chromium installed by the browser CI step"]
+fn generated_report_browser() -> Result<()> {
+    for source in [
+        include_str!("../../examples/crm.json"),
+        include_str!("../../examples/inventory.json"),
+    ] {
+        let spec = business_engine::parse(source)?;
+        let dir = build_fixture(&spec, "")?;
+        assert!(
+            Command::new("node")
+                .arg("templates/web/reports.mjs")
+                .arg(dir.path())
+                .status()?
+                .success()
+        );
+    }
     Ok(())
 }

@@ -48,7 +48,7 @@ pub fn validate(s: &Value) -> Result<(), String> {
             }
         }
         if let Some(state) = e.get("state") {
-            if !items(&s["payments"]).is_empty() || !items(&s["reports"]).is_empty() {
+            if !items(&s["payments"]).is_empty() {
                 return Err(format!("/entities/{i}/state: requires entity CRUD"));
             }
             if e["fields"][string(&state["field"])] != "string" {
@@ -158,9 +158,57 @@ pub fn validate(s: &Value) -> Result<(), String> {
         ]);
     }
     let mut metrics = HashMap::new();
+    let entity_mode = items(&s["payments"]).is_empty();
     for (i, r) in items(&s["reports"]).iter().enumerate() {
-        if !ledgers.contains(string(&r["source"])) {
-            return Err(format!("/reports/{i}/source: unknown ledger"));
+        if entity_mode {
+            let fields = string(&r["source"])
+                .strip_suffix(".list")
+                .and_then(|name| entities.get(name))
+                .ok_or_else(|| format!("/reports/{i}/source: unknown entity list"))?;
+            if !matches!(
+                fields[string(&r["group_by"])].as_str(),
+                Some("string" | "uuid")
+            ) {
+                return Err(format!(
+                    "/reports/{i}/group_by: expected string or uuid field"
+                ));
+            }
+            if items(&r["metrics"]) != ["count"] {
+                return Err(format!("/reports/{i}/metrics: expected count"));
+            }
+            if r.get("export").is_some() {
+                return Err(format!("/reports/{i}/export: not supported"));
+            }
+            let filter = r
+                .get("filter")
+                .ok_or_else(|| format!("/reports/{i}/filter: required"))?;
+            let expected = if let Some(limit) = filter.get("lte_field") {
+                if fields[string(limit)] != "integer" {
+                    return Err(format!(
+                        "/reports/{i}/filter/lte_field: expected integer field"
+                    ));
+                }
+                "integer"
+            } else {
+                "datetime"
+            };
+            if fields[string(&filter["field"])] != expected {
+                return Err(format!(
+                    "/reports/{i}/filter/field: expected {expected} field"
+                ));
+            }
+        } else {
+            if !ledgers.contains(string(&r["source"])) {
+                return Err(format!("/reports/{i}/source: unknown ledger"));
+            }
+            if r["group_by"] != "local_day" || r.get("filter").is_some() {
+                return Err(format!(
+                    "/reports/{i}/group_by: expected unfiltered local_day"
+                ));
+            }
+            if items(&r["metrics"]).iter().any(|metric| metric == "count") {
+                return Err(format!("/reports/{i}/metrics: unknown ledger metric"));
+            }
         }
         let id = string(&r["id"]);
         let perm = format!("{id}.read");
@@ -214,7 +262,13 @@ pub fn validate(s: &Value) -> Result<(), String> {
                     source
                 }
                 _ => {
-                    if !filters.contains(string(&b["filter"])) {
+                    if entity_mode && (b["type"] != "stat_card" || b.get("filter").is_some()) {
+                        return Err(format!(
+                            "{at}: expected entity stat_card with report filter"
+                        ));
+                    }
+                    if !entity_mode && !b["filter"].as_str().is_some_and(|id| filters.contains(id))
+                    {
                         return Err(format!("{at}/filter: unknown date range"));
                     }
                     metrics

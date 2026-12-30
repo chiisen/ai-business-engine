@@ -39,6 +39,10 @@
   ],
   "payments": [],
   "roles": {
+    "report_reader": {
+      "scope": "owned",
+      "allow": ["follow_ups.list", "due.read"]
+    },
     "sales": {
       "scope": "owned",
       "allow": [
@@ -54,7 +58,13 @@
       ]
     }
   },
-  "reports": [],
+  "reports": [
+    {
+      "id": "due", "source": "follow_ups.list", "group_by": "customer_id",
+      "metrics": ["count"], "permission": "due.read",
+      "filter": { "field": "next_follow_up_at", "lte_utc": true }
+    }
+  ],
   "pages": [
     {
       "id": "crm",
@@ -63,6 +73,10 @@
         { "type": "data_table", "source": "customers.list", "permission": "customers.list" },
         { "type": "data_table", "source": "follow_ups.list", "permission": "follow_ups.list" }
       ]
+    },
+    {
+      "id": "due_summary", "title": "到期跟進",
+      "blocks": [{ "type": "stat_card", "bind": "due.count", "permission": "due.read" }]
     }
   ],
   "runtime_mcp": { "allow": ["customers.list", "follow_ups.list"] }

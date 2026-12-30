@@ -225,7 +225,21 @@
             "$ref": "#/$defs/reference"
           },
           "group_by": {
-            "const": "local_day"
+            "$ref": "#/$defs/id"
+          },
+          "filter": {
+            "type": "object",
+            "required": ["field"],
+            "properties": {
+              "field": { "$ref": "#/$defs/id" },
+              "lte_field": { "$ref": "#/$defs/id" },
+              "lte_utc": { "const": true }
+            },
+            "oneOf": [
+              { "required": ["lte_field"] },
+              { "required": ["lte_utc"] }
+            ],
+            "additionalProperties": false
           },
           "metrics": {
             "type": "array",
@@ -233,7 +247,8 @@
               "enum": [
                 "captured",
                 "refunded",
-                "net"
+                "net",
+                "count"
               ]
             },
             "uniqueItems": true,
@@ -302,7 +317,6 @@
                   "required": [
                     "type",
                     "bind",
-                    "filter",
                     "permission"
                   ],
                   "properties": {

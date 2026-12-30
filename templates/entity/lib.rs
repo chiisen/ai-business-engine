@@ -1,4 +1,5 @@
 pub mod api;
+pub mod reports;
 mod migrations;
 use rusqlite::{Connection, Result};
 use std::path::Path;

@@ -44,6 +44,8 @@ jobs:
           .identity/bin/python tests/browser.py
       - name: Compare isolated and standalone entity pages
         run: python3 tests/pages.py
+      - name: Compare scoped CRM and inventory reports with their APIs
+        run: cargo test --locked generated_report_browser -- --ignored
       - id: source
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   database:

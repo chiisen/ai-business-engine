@@ -41,6 +41,10 @@
   ],
   "payments": [],
   "roles": {
+    "report_reader": {
+      "scope": "tenant",
+      "allow": ["products.list", "low_stock.read"]
+    },
     "viewer": {
       "scope": "tenant",
       "allow": ["products.list", "stock_movements.list"]
@@ -53,7 +57,13 @@
       ]
     }
   },
-  "reports": [],
+  "reports": [
+    {
+      "id": "low_stock", "source": "products.list", "group_by": "sku",
+      "metrics": ["count"], "permission": "low_stock.read",
+      "filter": { "field": "stock", "lte_field": "low_stock_threshold" }
+    }
+  ],
   "pages": [
     {
       "id": "inventory",
@@ -62,6 +72,10 @@
         { "type": "data_table", "source": "products.list", "permission": "products.list" },
         { "type": "data_table", "source": "stock_movements.list", "permission": "stock_movements.list" }
       ]
+    },
+    {
+      "id": "low_stock_summary", "title": "低庫存商品",
+      "blocks": [{ "type": "stat_card", "bind": "low_stock.count", "permission": "low_stock.read" }]
     }
   ],
   "runtime_mcp": { "allow": ["products.list", "stock_movements.list"] }

@@ -466,6 +466,14 @@ pub fn router(app: App) -> Router {
     Router::new()
         .route("/spec", get(|| async { Json(SPEC.clone()) }))
         .route(
+            "/reports/{name}",
+            get(
+                |State(app): State<App>, Path(name): Path<String>, Query(query): Query<crate::reports::ReportQuery>| async move {
+                    crate::reports::query_report(&app, &name, query)
+                },
+            ),
+        )
+        .route(
             "/permissions",
             get(|State(app): State<App>| async move { Json(app.permissions()) }),
         )

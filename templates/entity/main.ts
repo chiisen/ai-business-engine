@@ -12,8 +12,10 @@ type EntitySpec = {
   references?: Record<string, string>
   state?: { field: string; initial: string }
 }
-type Page = { id: string; title: string; blocks: { type: string; source?: string; permission?: string }[] }
-type AppSpec = { project: string; entities: EntitySpec[]; pages: Page[] }
+type Block = { type: string; source?: string; permission: string; bind?: string }
+type Page = { id: string; title: string; blocks: Block[] }
+type Report = { id: string; source: string; group_by: string; filter: { lte_utc?: boolean } }
+type AppSpec = { project: string; entities: EntitySpec[]; pages: Page[]; reports: Report[] }
 type RecordRow = Record<string, unknown> & { id: string }
 
 async function call<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
@@ -36,16 +38,20 @@ createApp({
     const showingSettings = ref(false)
     const heading = ref<HTMLElement>()
     const settingsBtn = ref<HTMLButtonElement>()
-    const spec = ref<AppSpec>({ project: '', entities: [], pages: [] })
+    const spec = ref<AppSpec>({ project: '', entities: [], pages: [], reports: [] })
     const permissions = ref<string[]>([])
     const route = ref(location.hash.slice(1))
     const ready = ref(false)
     const failed = ref(false)
     const label = (zh: string, en: string) => (language.value === 'en' ? en : zh)
-    const tables = (page: Page) => page.blocks.filter(block =>
-      block.type === 'data_table' && block.source && block.source === block.permission &&
-      permissions.value.includes(block.source))
-    const pages = () => spec.value.pages.filter(page => tables(page).length)
+    const reportFor = (block: Block) => spec.value.reports.find(r => r.id + '.count' === block.bind)
+    const visible = (page: Page) => page.blocks.filter(block => {
+      if (!permissions.value.includes(block.permission)) return false
+      if (block.type === 'data_table') return block.source === block.permission
+      const report = reportFor(block)
+      return block.type === 'stat_card' && report && permissions.value.includes(report.source)
+    })
+    const pages = () => spec.value.pages.filter(page => visible(page).length)
     const selected = () => route.value ? pages().find(p => p.id === route.value) : pages()[0]
     const title = () => showingSettings.value ? t('settings') :
       selected()?.title || spec.value.project || label('資料管理', 'Data manager')
@@ -93,10 +99,13 @@ createApp({
           failed.value ? h('p', { role: 'alert' }, label('無法讀取頁面。', 'Could not load pages.'))
             : !ready.value ? h('p', { role: 'status' }, t('loading'))
             : !selectedPage ? h('p', { role: 'alert' }, label('頁面不存在或無權檢視。', 'Page unavailable.'))
-            : tables(selectedPage).map((block, index) => {
+            : visible(selectedPage).map((block, index) => {
+              const key = selectedPage.id + ':' + index
+              const report = reportFor(block)
+              if (report) return h(ReportCard, { key, report })
               const entity = spec.value.entities.find(e => e.id + '.list' === block.source)
               return entity && h(EntityTable, {
-                key: selectedPage.id + ':' + index, entity, permissions: permissions.value
+                key, entity, permissions: permissions.value
               })
             })
         ])
@@ -104,6 +113,50 @@ createApp({
     }
   }
 }).mount('#app')
+
+const ReportCard = defineComponent({
+  props: { report: { type: Object as () => Report, required: true } },
+  setup({ report }) {
+    const at = ref(new Date().toISOString().slice(0, 19))
+    const group = ref('')
+    const count = ref<number>()
+    const busy = ref(false)
+    const label = (zh: string, en: string) => language.value === 'en' ? en : zh
+    async function load() {
+      if (busy.value) return
+      busy.value = true
+      count.value = undefined
+      try {
+        const params = new URLSearchParams()
+        if (group.value) params.set('group', group.value)
+        if (report.filter.lte_utc) {
+          // 使用者輸入的是 UTC，不能依瀏覽器所在時區換算。
+          params.set('at', at.value + (at.value.length === 16 ? ':00Z' : 'Z'))
+        }
+        const data = await call<{count: number}>(`/reports/${report.id}?${params}`)
+        count.value = data.count
+      } catch {
+        count.value = undefined
+      } finally {
+        busy.value = false
+      }
+    }
+    void load()
+    return () => h('section', { 'data-report': report.id }, [
+      h('form', { onSubmit: (event: Event) => { event.preventDefault(); void load() } }, [
+        h('label', [report.group_by, h('input', { value: group.value,
+          onInput: (event: Event) => (group.value = (event.target as HTMLInputElement).value) })]),
+        report.filter.lte_utc ? h('label', [label('截止時間', 'Cutoff') + ' (UTC)',
+          h('input', { type: 'datetime-local', step: 1, required: true, value: at.value,
+            onInput: (event: Event) => (at.value = (event.target as HTMLInputElement).value) })]) : null,
+        h('button', { disabled: busy.value }, t('search'))
+      ]),
+      busy.value ? h('p', {role:'status'}, t('loading'))
+        : count.value === undefined ? h('p', {role:'alert'}, label('查詢失敗', 'Query failed'))
+        : h('output', { 'aria-label': label('筆數', 'Count') }, String(count.value))
+    ])
+  }
+})
 
 // 每個積木各自持有查詢和表單，切換偏好設定時保留元件。
 const EntityTable = defineComponent({
