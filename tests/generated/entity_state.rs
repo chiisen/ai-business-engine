@@ -60,6 +60,40 @@ fn generated_entity_reports() -> Result<()> {
         business_engine::validate(&spec)?;
         check_generated(&spec, include_str!("report_checks.rs"))?;
     }
+    let inventory = business_engine::parse(include_str!("../../examples/inventory.json"))?;
+    for (path, value, expected) in [
+        (
+            "/reports/0/filter/lte_field",
+            "missing",
+            "/reports/0/filter/lte_field",
+        ),
+        (
+            "/reports/0/filter/lte_field",
+            "low_stock_threshold; DROP TABLE products",
+            "/reports/0/filter/lte_field",
+        ),
+        (
+            "/reports/0/filter/lte_field",
+            "name",
+            "/reports/0/filter/lte_field",
+        ),
+        ("/reports/0/group_by", "stock", "/reports/0/group_by"),
+    ] {
+        let mut invalid = inventory.clone();
+        *invalid.pointer_mut(path).unwrap() = json!(value);
+        let error = business_engine::validate(&invalid).unwrap_err();
+        assert!(
+            error.starts_with(expected),
+            "expected error at {expected}, got {error}"
+        );
+    }
+    let mut extra = inventory;
+    extra["reports"][0]["sql"] = json!("SELECT * FROM products");
+    let error = business_engine::validate(&extra).unwrap_err();
+    assert!(
+        error.starts_with("/reports/0"),
+        "expected error at /reports/0, got {error}"
+    );
     Ok(())
 }
 

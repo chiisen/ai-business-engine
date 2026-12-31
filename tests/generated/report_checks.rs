@@ -111,3 +111,42 @@ fn reports_apply_scope_before_grouping() {
         );
     }
 }
+
+#[tokio::test]
+async fn report_rejects_unknown_query_parameters() {
+    use crate::api::router;
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+    let db = open(":memory:").unwrap();
+    db.execute("INSERT INTO tenants VALUES(?1)", [TENANT_A])
+        .unwrap();
+    let app = app_for(Arc::new(Mutex::new(db)), "report_reader", TENANT_A, USER_A);
+    let report = SPEC["reports"][0]["id"].as_str().unwrap();
+    let crm = report == "due";
+    let valid = if crm {
+        format!("/reports/{report}?at=2026-12-27T00:00:00Z")
+    } else {
+        format!("/reports/{report}")
+    };
+    let get = |path: String| {
+        let app = app.clone();
+        async move {
+            let request = Request::builder()
+                .uri(path)
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+            router(app).oneshot(request).await.unwrap().status()
+        }
+    };
+    assert_eq!(get(valid.clone()).await, StatusCode::OK);
+    for unknown in ["sql=SELECT%20*%20FROM%20products", "field=stock"] {
+        let separator = if valid.contains('?') { '&' } else { '?' };
+        let path = format!("{valid}{separator}{unknown}");
+        let status = get(path).await;
+        assert!(
+            status.is_client_error(),
+            "expected 4xx for {unknown}, got {status}"
+        );
+    }
+}
