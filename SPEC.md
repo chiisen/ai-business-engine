@@ -203,7 +203,7 @@ Runtime MCP 只開放應用白名單與當前使用者權限的交集。身分�
 
 ## 11. 資料庫、遷移與備份
 
-**SQLite 是本機預設。PostgreSQL 的長期目標是支援完整企業交易。** 目前本機使用 rusqlite，SeaORM 與 SeaQuery 的選型記錄見 [README](README.md)。[PostgreSQL 驗證](POSTGRES.md) 包含搬遷、租戶隔離與唯讀報表，完整交易寫入仍待驗收。
+**SQLite 是本機預設。PostgreSQL 的長期目標是支援完整企業交易。** 目前本機使用 rusqlite，SeaORM 與 SeaQuery 的選型記錄見 [README](README.zh-TW.md)。[PostgreSQL 驗證](POSTGRES.md) 包含搬遷、租戶隔離與唯讀報表，完整交易寫入仍待驗收。
 
 | PostgreSQL 階段 | 通過條件 |
 | --- | --- |
@@ -307,7 +307,7 @@ SQLite 使用支援 STRICT 的版本，每條連線啟用外鍵。評估 WAL 與
 
 ### 命令列介面（CLI）
 
-平台工具與生成應用分別提供入口。下表以 `payment-demo` 代表生成的應用程式，Windows 執行檔加上 `.exe`。建置與可用模式見 [README](README.md)，正式金流仍未放行。
+平台工具與生成應用分別提供入口。下表以 `payment-demo` 代表生成的應用程式，Windows 執行檔加上 `.exe`。建置與可用模式見 [README](README.zh-TW.md)，正式金流仍未放行。
 
 | 指令 | 行為 | 適用範圍 |
 | --- | --- | --- |
