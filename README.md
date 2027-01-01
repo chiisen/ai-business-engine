@@ -136,3 +136,11 @@ Advanced tools are exposed only when listed explicitly in `runtime_mcp.tools`. g
 Add request_refund to runtime_mcp.tools, grant the requester role orders.list and checkout.request_refund, and set up a separate reviewer role with checkout.review. Create a request with order, request_key, amount and currency. The amount, transaction and currency cannot be modified in place; submit a new request instead. A request is valid for 15 minutes. The Runtime provides no approval or execution tools.
 
 In a separate interactive terminal, run `payment-demo review <request-id>`, check the transaction and amount, then type APPROVE or REJECT. This entry point only changes the request and audit status and does not execute the refund automatically. The demo roles are simulated by local processes and cannot serve as formal proof of a person's identity.
+
+## License
+
+The engine is licensed under either of [Apache License 2.0](LICENSE-APACHE) or the [MIT License](LICENSE-MIT), at your option.
+
+Templates, examples, `src/stdio.rs` and the code the engine writes into your projects and generated applications are also available under [MIT-0](LICENSE-MIT-0), so no attribution is required. Third-party materials keep their own licenses.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this project, as defined in the Apache-2.0 license, shall be licensed as above (including MIT-0 for the parts listed), without any additional terms or conditions.

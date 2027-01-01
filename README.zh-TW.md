@@ -136,3 +136,11 @@ Builder 維護工具可用 `find_references` 搭配 `target`（如 orders.amount
 將 request_refund 加入 runtime_mcp.tools，授予申請角色 orders.list 與 checkout.request_refund，另設 reviewer 角色授予 checkout.review。以 order、request_key、amount 和 currency 建立申請。金額、交易和幣別不能原地修改，需另送新單。申請 15 分鐘有效。Runtime 不提供核准或執行工具。
 
 在獨立互動終端執行 `payment-demo review 申請編號`，核對交易與金額後輸入 APPROVE 或 REJECT。此入口只變更申請與稽核狀態，不自動執行退款。展示角色以本機程序模擬，無法作為正式人員身分證明。
+
+## 授權條款
+
+引擎本體採雙授權，可自行選擇 [Apache License 2.0](LICENSE-APACHE) 或 [MIT License](LICENSE-MIT)。
+
+範本、範例、`src/stdio.rs`，以及引擎寫入你的專案與生成應用的程式碼，另可依 [MIT-0](LICENSE-MIT-0) 使用，不需署名。第三方素材沿用其原本授權。
+
+除非你另行明確聲明，任何依 Apache-2.0 定義有意提交納入本專案的貢獻，均依上述方式授權（所列部分包含 MIT-0），不附加其他條款。
