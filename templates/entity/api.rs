@@ -1,3 +1,4 @@
+use crate::rules;
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -178,6 +179,19 @@ fn rule_error(entity: &Value, rule: &str) -> Error {
     )
 }
 
+fn is_masked_email(value: &str) -> bool {
+    if value == "***" {
+        return true;
+    }
+    match value.split_once('@') {
+        Some((local, domain)) => {
+            let mut chars = local.chars();
+            chars.next().is_some() && chars.as_str() == "***" && !domain.is_empty()
+        }
+        None => false,
+    }
+}
+
 fn write_error(entity: &Value, err: rusqlite::Error) -> Error {
     // 不透露其他租戶是否持有目標紀錄。
     if err.sqlite_error().is_some_and(|e| e.extended_code.get() == 787)
@@ -188,7 +202,17 @@ fn write_error(entity: &Value, err: rusqlite::Error) -> Error {
     map_db_err(err)
 }
 
-fn map_db_err(err: rusqlite::Error) -> Error {
+pub(crate) fn map_db_err(err: rusqlite::Error) -> Error {
+    if let rusqlite::Error::SqliteFailure(code, message) = &err
+        && code.extended_code.get() == 1811
+    {
+        return match message.as_deref() {
+            Some("slot conflict" | "insufficient stock") => {
+                error(StatusCode::CONFLICT, "operation conflict")
+            }
+            _ => error(StatusCode::BAD_REQUEST, "invalid operation"),
+        };
+    }
     if let rusqlite::Error::SqliteFailure(f, _) = err {
         match f.extended_code.get() {
             1555 | 2067 => return error(StatusCode::CONFLICT, "unique constraint violation"),
@@ -222,15 +246,33 @@ pub fn list_records(app: &App, entity_name: &str, filter: Filter) -> Response {
     let entity =
         find_entity(entity_name).ok_or_else(|| error(StatusCode::NOT_FOUND, "unknown entity"))?;
     let id = app.authorize(&format!("{entity_name}.list"))?;
+    let directory =
+        rules::enabled("staff_directory") && matches!(entity_name, "employees" | "departments");
+    let personal = directory && id.role == "employee";
+    let contacts =
+        rules::enabled("contact_privacy") && entity_name == "customers" && id.owner().is_some();
+    let db = app
+        .db
+        .lock()
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "lock failed"))?;
     let fields: Vec<(&str, &str)> = entity["fields"]
         .as_object()
         .unwrap()
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str().unwrap()))
+        .filter(|(key, _)| {
+            !(personal && matches!(*key, "title" | "left_at") || contacts && *key == "phone")
+        })
         .collect();
     let cols = fields
         .iter()
-        .map(|(k, _)| format!("\"{k}\""))
+        .map(|(k, _)| {
+            if contacts && *k=="email" {
+                "CASE WHEN instr(email,'@')>1 THEN substr(email,1,1)||'***'||substr(email,instr(email,'@')) ELSE '***' END".to_owned()
+            } else {
+                format!("\"{k}\"")
+            }
+        })
         .collect::<Vec<_>>()
         .join(",");
     let page = filter.page.unwrap_or(1).max(1) as i64;
@@ -239,7 +281,25 @@ pub fn list_records(app: &App, entity_name: &str, filter: Filter) -> Response {
 
     let mut clauses = vec!["\"tenant_id\" = ?1".to_string()];
     let mut params = vec![SqlValue::Text(id.tenant.clone())];
-    if let Some(owner) = id.owner() {
+    // 人事主體由在職名冊核對。建立紀錄的 HR 並非該紀錄所指的員工。
+    if directory && id.role != "hr" {
+        let department = rules::department(&db, id)?;
+        match (id.role.as_str(), entity_name) {
+            ("manager", "departments") => {
+                params.push(SqlValue::Text(department));
+                clauses.push("id=?2".into());
+            }
+            ("manager", "employees") => {
+                params.push(SqlValue::Text(department));
+                clauses.push("department_id=?2 AND status='active'".into());
+            }
+            ("employee", "employees") => {
+                params.push(SqlValue::Text(id.user.clone()));
+                clauses.push("id=?2 AND status='active'".into());
+            }
+            _ => return Err(error(StatusCode::FORBIDDEN, "forbidden")),
+        }
+    } else if let Some(owner) = id.owner() {
         params.push(SqlValue::Text(owner.to_owned()));
         clauses.push(format!("\"owner_id\" = ?{}", params.len()));
     }
@@ -248,6 +308,8 @@ pub fn list_records(app: &App, entity_name: &str, filter: Filter) -> Response {
         let p = params.len();
         let searchable: Vec<String> = fields
             .iter()
+            // 敏感欄位也不能透過搜尋命中數被反推。
+            .filter(|(k, _)| !(contacts && *k == "email"))
             .filter(|(_, ty)| matches!(*ty, "string" | "uuid" | "order_status"))
             .map(|(k, _)| format!("\"{k}\" LIKE ?{p}"))
             .collect();
@@ -256,10 +318,6 @@ pub fn list_records(app: &App, entity_name: &str, filter: Filter) -> Response {
         }
     }
     let where_sql = clauses.join(" AND ");
-    let db = app
-        .db
-        .lock()
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "lock failed"))?;
     let total: i64 = db
         .query_row(
             &format!("SELECT count(*) FROM \"{entity_name}\" WHERE {where_sql}"),
@@ -355,12 +413,34 @@ pub fn update_record(app: &App, entity_name: &str, record_id: &str, payload: Val
     let entity =
         find_entity(entity_name).ok_or_else(|| error(StatusCode::NOT_FOUND, "unknown entity"))?;
     let id = app.authorize(&format!("{entity_name}.update"))?;
+    if entity_name == "products"
+        && (rules::enabled("stock_movements") || rules::enabled("sales_posting"))
+        && payload.get("stock").is_some()
+    {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "stock changes require a movement",
+        ));
+    }
     if !is_uuid(record_id) {
         return Err(error(StatusCode::BAD_REQUEST, "invalid uuid"));
     }
     let obj = payload
         .as_object()
         .ok_or_else(|| error(StatusCode::BAD_REQUEST, "expected object"))?;
+    // 遮罩後的 email 不可寫回，避免覆蓋真實聯絡資料；錯誤訊息不得包含原 email。
+    if entity_name == "customers"
+        && rules::enabled("contact_privacy")
+        && obj
+            .get("email")
+            .and_then(Value::as_str)
+            .is_some_and(is_masked_email)
+    {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "masked email cannot be saved",
+        ));
+    }
     let fields = entity["fields"].as_object().unwrap();
     let mut sets = Vec::new();
     let mut vals = Vec::new();
@@ -463,7 +543,18 @@ pub fn delete_record(app: &App, entity_name: &str, record_id: &str) -> Response 
 }
 
 pub fn router(app: App) -> Router {
-    Router::new()
+    let mut router = Router::new();
+    if rules::enabled("sales_posting") {
+        router = router.route(
+            "/sales/confirm",
+            axum::routing::post(
+                |State(app): State<App>, Json(ids): Json<Vec<String>>| async move {
+                    rules::confirm_sales(&app, ids)
+                },
+            ),
+        );
+    }
+    router
         .route("/spec", get(|| async { Json(SPEC.clone()) }))
         .route(
             "/reports/{name}",

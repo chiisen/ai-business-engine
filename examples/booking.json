@@ -1,6 +1,7 @@
 {
   "spec_version": "0.1",
   "project": "booking-app",
+  "rules": ["booking_slots"],
   "mode": "demo",
   "database": { "driver": "sqlite" },
   "timezone": "Asia/Taipei",

@@ -1,6 +1,7 @@
 {
   "spec_version": "0.1",
   "project": "inventory-app",
+  "rules": ["stock_movements"],
   "mode": "demo",
   "database": { "driver": "sqlite" },
   "timezone": "Asia/Taipei",

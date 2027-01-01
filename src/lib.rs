@@ -1,3 +1,4 @@
+mod rules;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
@@ -125,6 +126,7 @@ pub fn validate(s: &Value) -> Result<(), String> {
     if !items(&s["payments"]).is_empty() && s.get("seed").is_none() {
         return Err("/seed: required when payments are configured".into());
     }
+    rules::validate(s)?;
     let mut actions = HashSet::new();
     for id in entities.keys() {
         for verb in ["create", "update", "delete"] {

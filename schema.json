@@ -27,6 +27,13 @@
     "runtime_mcp"
   ],
   "properties": {
+    "rules": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": ["contact_privacy", "stock_movements", "sales_posting", "staff_directory", "booking_slots"]
+      }
+    },
     "spec_version": {
       "const": "0.1"
     },

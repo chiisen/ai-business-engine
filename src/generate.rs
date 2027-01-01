@@ -73,6 +73,10 @@ fn render_entities(s: &Value) -> Result<Files> {
         include_str!("../templates/entity/reports.rs").into(),
     );
     files.insert(
+        "src/rules.rs".into(),
+        include_str!("../templates/entity/rules.rs").into(),
+    );
+    files.insert(
         "src/api.rs".into(),
         include_str!("../templates/entity/api.rs").into(),
     );

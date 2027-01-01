@@ -15,7 +15,7 @@ type EntitySpec = {
 type Block = { type: string; source?: string; permission: string; bind?: string }
 type Page = { id: string; title: string; blocks: Block[] }
 type Report = { id: string; source: string; group_by: string; filter: { lte_utc?: boolean } }
-type AppSpec = { project: string; entities: EntitySpec[]; pages: Page[]; reports: Report[] }
+type AppSpec = { project: string; entities: EntitySpec[]; pages: Page[]; reports: Report[]; rules?: string[] }
 type RecordRow = Record<string, unknown> & { id: string }
 
 async function call<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
@@ -105,7 +105,7 @@ createApp({
               if (report) return h(ReportCard, { key, report })
               const entity = spec.value.entities.find(e => e.id + '.list' === block.source)
               return entity && h(EntityTable, {
-                key, entity, permissions: permissions.value
+                key, entity, permissions: permissions.value, rules: spec.value.rules ?? []
               })
             })
         ])
@@ -162,6 +162,7 @@ const ReportCard = defineComponent({
 const EntityTable = defineComponent({
   props: {
     entity: { type: Object as () => EntitySpec, required: true },
+    rules: { type: Array as () => string[], required: true },
     permissions: { type: Array as () => string[], required: true }
   },
   setup(props) {
@@ -173,6 +174,7 @@ const EntityTable = defineComponent({
     const status = ref('')
     const editingId = ref('')
     const draft = ref<Record<string, string | boolean>>({})
+    let original: Record<string, string | boolean> = {}
 
     const label = (zh: string, en: string) => (language.value === 'en' ? en : zh)
     const current = () => props.entity
@@ -225,6 +227,8 @@ const EntityTable = defineComponent({
       const payload: Record<string, unknown> = editingId.value ? {} : { id: crypto.randomUUID() }
       for (const [k, ty] of editableFields()) {
         const val = draft.value[k]
+        // 遮罩後的聯絡資訊和未顯示的欄位都不能隨其他修改寫回。
+        if (editingId.value && val === original[k]) continue
         if (ty === 'boolean') {
           payload[k] = Boolean(val)
         } else if (val === '' || val === undefined) {
@@ -244,6 +248,7 @@ const EntityTable = defineComponent({
           payload[k] = String(val)
         }
       }
+      if (!Object.keys(payload).length) return
       try {
         const base = `/entities/${encodeURIComponent(e.id)}`
         if (editingId.value) {
@@ -267,6 +272,7 @@ const EntityTable = defineComponent({
       for (const [k, ty] of editableFields()) {
         next[k] = ty === 'boolean' ? Boolean(row[k]) : row[k] == null ? '' : String(row[k])
       }
+      original = { ...next }
       draft.value = next
     }
 
@@ -315,6 +321,8 @@ const EntityTable = defineComponent({
                         min: ty === 'money' ? 0 : undefined,
                         step: ty === 'integer' || ty === 'money' ? 1 : undefined,
                         required: req,
+                        readOnly: !!editingId.value && current().id === 'products' && k === 'stock'
+                          && props.rules.some(rule => rule === 'stock_movements' || rule === 'sales_posting'),
                         value: String(draft.value[k] ?? ''),
                         onInput: (ev: Event) =>
                           (draft.value[k] = (ev.target as HTMLInputElement).value)

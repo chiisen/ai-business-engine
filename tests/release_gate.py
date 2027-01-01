@@ -12,7 +12,7 @@ def failures(sha, evidence):
     if not re.fullmatch('[0-9a-f]{40}', sha):
         return ['SHA']
     errors = []
-    for name in ('check', 'database', 'scans'):
+    for name in ('check', 'database', 'scans', 'matrix'):
         job = evidence.get(name, {})
         if job.get('result') != 'success':
             errors.append(name)
@@ -29,7 +29,7 @@ class GateTest(unittest.TestCase):
     def test_required_evidence(self):
         sha = 'a' * 40
         jobs = {name: dict(result='success', outputs=dict(sha=sha))
-                for name in ('check', 'database', 'scans')}
+                for name in ('check', 'database', 'scans', 'matrix')}
         scans = jobs['scans']['outputs']
         scans.update(root='success', template='success', web='success', secrets_scan='success')
         self.assertEqual(failures(sha, jobs), [])

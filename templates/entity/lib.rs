@@ -1,5 +1,6 @@
 pub mod api;
 pub mod reports;
+pub mod rules;
 mod migrations;
 use rusqlite::{Connection, Result};
 use std::path::Path;
@@ -19,6 +20,7 @@ pub fn open(path: impl AsRef<Path>) -> Result<Connection> {
     }
     tx.pragma_update(None, "user_version", migrations::SQL.len() as i64)?;
     tx.commit()?;
+    rules::install(&db)?;
     Ok(db)
 }
 

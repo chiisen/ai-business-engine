@@ -1,6 +1,7 @@
 {
   "spec_version": "0.1",
   "project": "erp-app",
+  "rules": ["sales_posting"],
   "mode": "demo",
   "database": { "driver": "sqlite" },
   "timezone": "Asia/Taipei",
