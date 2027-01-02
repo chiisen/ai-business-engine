@@ -15,7 +15,8 @@ type EntitySpec = {
 type Block = { type: string; source?: string; permission: string; bind?: string }
 type Page = { id: string; title: string; blocks: Block[] }
 type Report = { id: string; source: string; group_by: string; filter: { lte_utc?: boolean } }
-type AppSpec = { project: string; entities: EntitySpec[]; pages: Page[]; reports: Report[]; rules?: string[] }
+type Rule = string | { kind: string; entities: Record<string, { id?: string; fields?: Record<string, string> }> }
+type AppSpec = { project: string; entities: EntitySpec[]; pages: Page[]; reports: Report[]; rules?: Rule[] }
 type RecordRow = Record<string, unknown> & { id: string }
 
 async function call<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
@@ -162,7 +163,7 @@ const ReportCard = defineComponent({
 const EntityTable = defineComponent({
   props: {
     entity: { type: Object as () => EntitySpec, required: true },
-    rules: { type: Array as () => string[], required: true },
+    rules: { type: Array as () => Rule[], required: true },
     permissions: { type: Array as () => string[], required: true }
   },
   setup(props) {
@@ -321,8 +322,12 @@ const EntityTable = defineComponent({
                         min: ty === 'money' ? 0 : undefined,
                         step: ty === 'integer' || ty === 'money' ? 1 : undefined,
                         required: req,
-                        readOnly: !!editingId.value && current().id === 'products' && k === 'stock'
-                          && props.rules.some(rule => rule === 'stock_movements' || rule === 'sales_posting'),
+                        readOnly: !!editingId.value && props.rules.some(rule => {
+                          const kind = typeof rule === 'string' ? rule : rule.kind
+                          const product = typeof rule === 'string' ? undefined : rule.entities.products
+                          return (kind === 'stock_movements' || kind === 'sales_posting')
+                            && current().id === (product?.id ?? 'products') && k === (product?.fields?.stock ?? 'stock')
+                        }),
                         value: String(draft.value[k] ?? ''),
                         onInput: (ev: Event) =>
                           (draft.value[k] = (ev.target as HTMLInputElement).value)

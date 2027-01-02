@@ -26,6 +26,7 @@ jobs:
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
       - run: cargo fmt --check
       - run: python3 tests/release_gate.py --self-test
+      - run: python3 tests/matrix.py --self-test
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked
@@ -127,7 +128,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        template: [inventory, crm, hr, erp, booking, payment-demo]
+        template: [inventory, inventory_mapped, crm, hr, erp, booking, payment-demo]
     outputs:
       sha: ${{ steps.source.outputs.sha }}
     runs-on: ubuntu-24.04
