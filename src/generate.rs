@@ -231,6 +231,10 @@ fn render(s: &Value) -> Result<Files> {
         include_str!("../templates/src/payment.rs").into(),
     );
     files.insert(
+        "src/payment_postgres.rs".into(),
+        include_str!("../templates/src/payment_postgres.rs").into(),
+    );
+    files.insert(
         "web/FONT-LICENSE.txt".into(),
         include_str!("../templates/web/FONT-LICENSE.txt").into(),
     );
