@@ -5,6 +5,21 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*$"
     },
+    "ruleKind": {
+      "enum": ["contact_privacy", "stock_movements", "sales_posting", "staff_directory", "booking_slots"]
+    },
+    "ruleEntity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "fields": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/id" },
+          "additionalProperties": { "$ref": "#/$defs/id" }
+        }
+      }
+    },
     "reference": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
@@ -31,7 +46,22 @@
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "enum": ["contact_privacy", "stock_movements", "sales_posting", "staff_directory", "booking_slots"]
+        "oneOf": [
+          { "$ref": "#/$defs/ruleKind" },
+          {
+            "type": "object",
+            "required": ["kind", "entities"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "$ref": "#/$defs/ruleKind" },
+              "entities": {
+                "type": "object",
+                "propertyNames": { "$ref": "#/$defs/id" },
+                "additionalProperties": { "$ref": "#/$defs/ruleEntity" }
+              }
+            }
+          }
+        ]
       }
     },
     "spec_version": {

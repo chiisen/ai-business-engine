@@ -20,6 +20,7 @@ CASES = {
     'payment-demo': ('manager', '/orders'),
     'crm': ('sales', '/entities/customers'),
     'inventory': ('manager', '/entities/products'),
+    'inventory_mapped': ('manager', '/entities/items'),
     'erp': ('operator', '/entities/sales_orders'),
     'hr': ('hr', '/entities/employees'),
     'booking': ('admin', '/entities/resources'),
@@ -31,6 +32,26 @@ def tool_version(command):
         return subprocess.check_output([command, '--version'], text=True).strip()
     except (OSError, subprocess.SubprocessError):
         return 'unknown'
+
+
+def matrix_test_source(project):
+    crate = project.replace('-', '_')
+    template = (ROOT / 'tests/generated/matrix.rs').read_text(encoding='utf8')
+    return f'extern crate {crate} as matrix_app;\n' + template
+
+
+def self_test():
+    template = (ROOT / 'tests/generated/matrix.rs').read_text(encoding='utf8')
+    for name in CASES:
+        spec = json.loads((ROOT / 'examples' / (name + '.json')).read_text(encoding='utf8'))
+        source = matrix_test_source(spec['project'])
+        crate = spec['project'].replace('-', '_')
+        assert source == f'extern crate {crate} as matrix_app;\n' + template
+    mapped = json.loads((ROOT / 'examples/inventory_mapped.json').read_text(encoding='utf8'))
+    assert mapped['project'] == 'inventory-mapped'
+    assert 'mod inventory_mapped {' in template
+    assert matrix_test_source(mapped['project']).startswith(
+        'extern crate inventory_mapped as matrix_app;\n')
 
 
 def digest(directory):
@@ -206,6 +227,41 @@ def inventory_viewer(call):
         created_at='2026-01-31T15:30:00Z'), expected=403)
     assert call('/entities/products')['items'][0]['stock'] == 3
     return ['inventory::http_viewer_movement_forbidden']
+
+
+def inventory_mapped_http(call):
+    item = '10000000-0000-4000-8000-000000000100'
+    created_at = '2026-01-31T15:30:00Z'
+    call('/entities/items', dict(id=item, sku='MAP-1', name='Demo',
+                                 on_hand=5, reorder_level=4))
+    call('/entities/item_ledger', dict(
+        id='10000000-0000-4000-8000-000000000101', item_id=item,
+        idempotency_key='http-out', flow='out', units=2, created_at=created_at))
+    assert call('/entities/items')['items'][0]['on_hand'] == 3
+    assert call('/entities/item_ledger')['total'] == 1
+    call('/entities/item_ledger', dict(
+        id='10000000-0000-4000-8000-000000000102', item_id=item,
+        idempotency_key='http-out', flow='out', units=2, created_at=created_at),
+        expected=409)
+    assert call('/entities/items')['items'][0]['on_hand'] == 3
+    assert call('/entities/item_ledger')['total'] == 1
+    call(f'/entities/items/{item}', dict(on_hand=99), expected=403, method='PUT')
+    assert call('/entities/items')['items'][0]['on_hand'] == 3
+    return [
+        'inventory_mapped::http_manager_create_and_deduct',
+        'inventory_mapped::http_replay_rejected',
+        'inventory_mapped::http_stock_update_rejected',
+    ]
+
+
+def inventory_mapped_viewer(call):
+    call('/entities/item_ledger', dict(
+        id='10000000-0000-4000-8000-000000000103',
+        item_id='10000000-0000-4000-8000-000000000100',
+        idempotency_key='viewer-out', flow='out', units=1,
+        created_at='2026-01-31T15:30:00Z'), expected=403)
+    assert call('/entities/items')['items'][0]['on_hand'] == 3
+    return ['inventory_mapped::http_viewer_movement_forbidden']
 
 
 HR_EMPLOYEE = '00000000-0000-0000-0000-000000000001'
@@ -428,6 +484,8 @@ def matrix(name):
                 assert isinstance(call(endpoint)['orders' if name == 'payment-demo' else 'items'], list)
                 if name == 'inventory':
                     http_cases.extend(inventory_http(call))
+                elif name == 'inventory_mapped':
+                    http_cases.extend(inventory_mapped_http(call))
                 elif name == 'hr':
                     http_cases.extend(hr_http(call))
                 elif name == 'crm':
@@ -463,6 +521,8 @@ def matrix(name):
             else:
                 if name == 'inventory':
                     launch(out, binary, 'viewer', lambda call: http_cases.extend(inventory_viewer(call)))
+                elif name == 'inventory_mapped':
+                    launch(out, binary, 'viewer', lambda call: http_cases.extend(inventory_mapped_viewer(call)))
                 elif name == 'hr':
                     launch(out, binary, 'employee', lambda call: http_cases.extend(hr_employee(call)))
                     launch(out, binary, 'hr', lambda call: http_cases.extend(hr_terminate(call)))
@@ -474,8 +534,7 @@ def matrix(name):
                 assert http_cases
                 # 僅加入外部測試，成品本身維持與交付清單相同的服務程式。
                 (out/'tests').mkdir(exist_ok=True)
-                test = (ROOT / 'tests/generated/matrix.rs').read_text(encoding='utf8')
-                test = test.replace('matrix_app',spec['project'].replace('-','_'))
+                test = matrix_test_source(spec['project'])
                 (out/'tests/matrix.rs').write_text(test, encoding='utf8')
                 output = run(['cargo','test','--locked','--target-dir','target','--test','matrix','--',name+'::'],out)
                 cases = sorted(
@@ -494,6 +553,9 @@ def matrix(name):
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--self-test']:
+        self_test()
+        sys.exit(0)
     names = sys.argv[1:] or list(CASES)
     if not __debug__ or not set(names) <= CASES.keys():
         sys.exit('expected an enabled assertion runtime and known template names')

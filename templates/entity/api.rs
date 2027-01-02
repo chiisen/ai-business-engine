@@ -194,7 +194,9 @@ fn is_masked_email(value: &str) -> bool {
 
 fn write_error(entity: &Value, err: rusqlite::Error) -> Error {
     // 不透露其他租戶是否持有目標紀錄。
-    if err.sqlite_error().is_some_and(|e| e.extended_code.get() == 787)
+    if err
+        .sqlite_error()
+        .is_some_and(|e| e.extended_code.get() == 787)
         && entity.get("references").is_some()
     {
         return rule_error(entity, "references");
@@ -246,11 +248,14 @@ pub fn list_records(app: &App, entity_name: &str, filter: Filter) -> Response {
     let entity =
         find_entity(entity_name).ok_or_else(|| error(StatusCode::NOT_FOUND, "unknown entity"))?;
     let id = app.authorize(&format!("{entity_name}.list"))?;
-    let directory =
-        rules::enabled("staff_directory") && matches!(entity_name, "employees" | "departments");
-    let personal = directory && id.role == "employee";
-    let contacts =
-        rules::enabled("contact_privacy") && entity_name == "customers" && id.owner().is_some();
+    let employee =
+        rules::binding("staff_directory", "employees").filter(|b| b.table == entity_name);
+    let department =
+        rules::binding("staff_directory", "departments").is_some_and(|b| b.table == entity_name);
+    let personal = employee.filter(|_| id.role == "employee");
+    let contacts = rules::binding("contact_privacy", "customers")
+        .filter(|b| b.table == entity_name && id.owner().is_some());
+    let masked = contacts.map(|b| b.field("email"));
     let db = app
         .db
         .lock()
@@ -261,14 +266,15 @@ pub fn list_records(app: &App, entity_name: &str, filter: Filter) -> Response {
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str().unwrap()))
         .filter(|(key, _)| {
-            !(personal && matches!(*key, "title" | "left_at") || contacts && *key == "phone")
+            !personal.is_some_and(|b| [b.field("title"), b.field("left_at")].contains(key))
+                && !contacts.is_some_and(|b| *key == b.field("phone"))
         })
         .collect();
     let cols = fields
         .iter()
         .map(|(k, _)| {
-            if contacts && *k=="email" {
-                "CASE WHEN instr(email,'@')>1 THEN substr(email,1,1)||'***'||substr(email,instr(email,'@')) ELSE '***' END".to_owned()
+            if masked == Some(*k) {
+                format!(r#"CASE WHEN instr("{k}",'@')>1 THEN substr("{k}",1,1)||'***'||substr("{k}",instr("{k}",'@')) ELSE '***' END"#)
             } else {
                 format!("\"{k}\"")
             }
@@ -282,20 +288,24 @@ pub fn list_records(app: &App, entity_name: &str, filter: Filter) -> Response {
     let mut clauses = vec!["\"tenant_id\" = ?1".to_string()];
     let mut params = vec![SqlValue::Text(id.tenant.clone())];
     // 人事主體由在職名冊核對。建立紀錄的 HR 並非該紀錄所指的員工。
-    if directory && id.role != "hr" {
+    if (employee.is_some() || department) && id.role != "hr" {
         let department = rules::department(&db, id)?;
-        match (id.role.as_str(), entity_name) {
-            ("manager", "departments") => {
+        match (id.role.as_str(), employee) {
+            ("manager", None) => {
                 params.push(SqlValue::Text(department));
                 clauses.push("id=?2".into());
             }
-            ("manager", "employees") => {
+            ("manager", Some(b)) => {
                 params.push(SqlValue::Text(department));
-                clauses.push("department_id=?2 AND status='active'".into());
+                clauses.push(format!(
+                    r#""{}"=?2 AND "{}"='active'"#,
+                    b.field("department_id"),
+                    b.field("status")
+                ));
             }
-            ("employee", "employees") => {
+            ("employee", Some(b)) => {
                 params.push(SqlValue::Text(id.user.clone()));
-                clauses.push("id=?2 AND status='active'".into());
+                clauses.push(format!(r#"id=?2 AND "{}"='active'"#, b.field("status")));
             }
             _ => return Err(error(StatusCode::FORBIDDEN, "forbidden")),
         }
@@ -309,7 +319,7 @@ pub fn list_records(app: &App, entity_name: &str, filter: Filter) -> Response {
         let searchable: Vec<String> = fields
             .iter()
             // 敏感欄位也不能透過搜尋命中數被反推。
-            .filter(|(k, _)| !(contacts && *k == "email"))
+            .filter(|(k, _)| masked != Some(*k))
             .filter(|(_, ty)| matches!(*ty, "string" | "uuid" | "order_status"))
             .map(|(k, _)| format!("\"{k}\" LIKE ?{p}"))
             .collect();
@@ -413,9 +423,10 @@ pub fn update_record(app: &App, entity_name: &str, record_id: &str, payload: Val
     let entity =
         find_entity(entity_name).ok_or_else(|| error(StatusCode::NOT_FOUND, "unknown entity"))?;
     let id = app.authorize(&format!("{entity_name}.update"))?;
-    if entity_name == "products"
-        && (rules::enabled("stock_movements") || rules::enabled("sales_posting"))
-        && payload.get("stock").is_some()
+    if ["stock_movements", "sales_posting"]
+        .into_iter()
+        .filter_map(|kind| rules::binding(kind, "products"))
+        .any(|b| b.table == entity_name && payload.get(b.field("stock")).is_some())
     {
         return Err(error(
             StatusCode::FORBIDDEN,
@@ -429,12 +440,11 @@ pub fn update_record(app: &App, entity_name: &str, record_id: &str, payload: Val
         .as_object()
         .ok_or_else(|| error(StatusCode::BAD_REQUEST, "expected object"))?;
     // 遮罩後的 email 不可寫回，避免覆蓋真實聯絡資料；錯誤訊息不得包含原 email。
-    if entity_name == "customers"
-        && rules::enabled("contact_privacy")
-        && obj
-            .get("email")
-            .and_then(Value::as_str)
-            .is_some_and(is_masked_email)
+    if rules::binding("contact_privacy", "customers")
+        .filter(|b| b.table == entity_name)
+        .and_then(|b| obj.get(b.field("email")))
+        .and_then(Value::as_str)
+        .is_some_and(is_masked_email)
     {
         return Err(error(
             StatusCode::BAD_REQUEST,

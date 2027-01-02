@@ -386,6 +386,146 @@ mod inventory {
     }
 }
 
+mod inventory_mapped {
+    use super::*;
+    use axum::http::StatusCode;
+    use matrix_app::reports::{ReportQuery, query_report};
+    use rusqlite::params;
+
+    fn setup() -> App {
+        database_with(&[1, 2])
+    }
+
+    fn item(app: &App, n: usize, on_hand: i64, reorder_level: i64) {
+        add(
+            app,
+            "items",
+            n,
+            json!({
+                "sku": format!("sku-{n}"),
+                "name": format!("item-{n}"),
+                "on_hand": on_hand,
+                "reorder_level": reorder_level
+            }),
+        );
+    }
+
+    fn movement(n: usize, item: usize, key: &str, flow: &str, units: i64) -> Value {
+        json!({
+            "id": id(n),
+            "item_id": id(item),
+            "idempotency_key": key,
+            "flow": flow,
+            "units": units,
+            "created_at": START
+        })
+    }
+
+    fn on_hand(app: &App, item: usize) -> i64 {
+        app.db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT on_hand FROM items WHERE id=?1",
+                params![id(item)],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    fn ledger_count(app: &App) -> i64 {
+        app.db
+            .lock()
+            .unwrap()
+            .query_row("SELECT count(*) FROM item_ledger", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn renamed_stock_fields_apply_balance_and_reject_replay() {
+        let root = setup();
+        let manager = actor(&root, "manager", 10);
+        item(&manager, 100, 5, 4);
+        create_record(
+            &manager,
+            "item_ledger",
+            movement(11, 100, "out-1", "out", 2),
+        )
+        .unwrap();
+        assert_eq!(on_hand(&root, 100), 3);
+        let error = create_record(
+            &manager,
+            "item_ledger",
+            movement(12, 100, "out-1", "out", 2),
+        )
+        .unwrap_err();
+        assert_eq!(error.0, StatusCode::CONFLICT);
+        assert_eq!(on_hand(&root, 100), 3);
+        assert_eq!(ledger_count(&root), 1);
+    }
+
+    #[test]
+    fn renamed_stock_concurrency_never_oversells() {
+        let root = setup();
+        let manager = actor(&root, "manager", 10);
+        item(&manager, 100, 3, 2);
+        race(&manager, "item_ledger", |n| {
+            movement(n, 100, &format!("race-{n}"), "out", 2)
+        });
+        assert_eq!(on_hand(&root, 100), 1);
+        assert_eq!(ledger_count(&root), 1);
+    }
+
+    #[test]
+    fn renamed_stock_blocks_direct_update_and_cross_tenant_movement() {
+        let root = setup();
+        let manager_a = actor_for(&root, "manager", 1, 10);
+        let manager_b = actor_for(&root, "manager", 2, 20);
+        item(&manager_a, 100, 5, 4);
+        create_record(
+            &manager_a,
+            "item_ledger",
+            movement(11, 100, "a-out", "out", 2),
+        )
+        .unwrap();
+        assert_eq!(rows(&manager_a, "items").len(), 1);
+        assert_eq!(rows(&manager_a, "item_ledger").len(), 1);
+        assert_eq!(rows(&manager_b, "items").len(), 0);
+        assert_eq!(rows(&manager_b, "item_ledger").len(), 0);
+        let error = create_record(
+            &manager_b,
+            "item_ledger",
+            movement(21, 100, "b-out", "out", 1),
+        )
+        .unwrap_err();
+        assert_eq!(error.0, StatusCode::CONFLICT);
+        let update =
+            update_record(&manager_a, "items", &id(100), json!({"on_hand": 9})).unwrap_err();
+        assert_eq!(update.0, StatusCode::FORBIDDEN);
+        assert_eq!(on_hand(&root, 100), 3);
+        assert_eq!(ledger_count(&root), 1);
+    }
+
+    #[test]
+    fn renamed_low_stock_report_uses_mapped_fields() {
+        let root = setup();
+        let manager = actor(&root, "manager", 10);
+        item(&manager, 100, 4, 5);
+        item(&manager, 101, 6, 5);
+        let report = query_report(
+            &actor_for(&root, "report_reader", 1, 20),
+            "low_restock",
+            ReportQuery::default(),
+        )
+        .unwrap()
+        .0;
+        assert_eq!(
+            report,
+            json!({"count": 1, "groups": [{"key": "sku-100", "count": 1}]})
+        );
+    }
+}
+
 mod crm {
     use super::*;
     use axum::http::StatusCode;

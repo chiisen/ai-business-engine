@@ -1,0 +1,101 @@
+{
+  "spec_version": "0.1",
+  "project": "inventory-mapped",
+  "rules": [
+    {
+      "kind": "stock_movements",
+      "entities": {
+        "products": {
+          "id": "items",
+          "fields": { "stock": "on_hand", "low_stock_threshold": "reorder_level" }
+        },
+        "stock_movements": {
+          "id": "item_ledger",
+          "fields": {
+            "product_id": "item_id",
+            "request_key": "idempotency_key",
+            "direction": "flow",
+            "quantity": "units"
+          }
+        }
+      }
+    }
+  ],
+  "mode": "demo",
+  "database": { "driver": "sqlite" },
+  "timezone": "Asia/Taipei",
+  "currency": "TWD",
+  "money_scale": 0,
+  "entities": [
+    {
+      "id": "items",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "sku": "string",
+        "name": "string",
+        "on_hand": "integer",
+        "reorder_level": "integer",
+        "active": "boolean"
+      },
+      "required": ["sku", "name", "on_hand", "reorder_level"],
+      "unique": ["sku"]
+    },
+    {
+      "id": "item_ledger",
+      "fields": {
+        "id": "uuid",
+        "tenant_id": "uuid",
+        "owner_id": "uuid",
+        "item_id": "uuid",
+        "idempotency_key": "string",
+        "flow": "string",
+        "units": "integer",
+        "created_at": "datetime"
+      },
+      "required": ["item_id", "idempotency_key", "flow", "units", "created_at"],
+      "unique": ["idempotency_key"],
+      "references": { "item_id": "items.id" }
+    }
+  ],
+  "payments": [],
+  "roles": {
+    "report_reader": {
+      "scope": "tenant",
+      "allow": ["items.list", "low_restock.read"]
+    },
+    "viewer": {
+      "scope": "tenant",
+      "allow": ["items.list", "item_ledger.list"]
+    },
+    "manager": {
+      "scope": "tenant",
+      "allow": [
+        "items.list", "items.create", "items.update", "items.delete",
+        "item_ledger.list", "item_ledger.create"
+      ]
+    }
+  },
+  "reports": [
+    {
+      "id": "low_restock", "source": "items.list", "group_by": "sku",
+      "metrics": ["count"], "permission": "low_restock.read",
+      "filter": { "field": "on_hand", "lte_field": "reorder_level" }
+    }
+  ],
+  "pages": [
+    {
+      "id": "inventory", "title": "Mapped inventory",
+      "blocks": [
+        { "type": "data_table", "source": "items.list", "permission": "items.list" },
+        { "type": "data_table", "source": "item_ledger.list", "permission": "item_ledger.list" }
+      ]
+    },
+    {
+      "id": "low_restock_summary", "title": "Low restock",
+      "blocks": [{ "type": "stat_card", "bind": "low_restock.count", "permission": "low_restock.read" }]
+    }
+  ],
+  "runtime_mcp": { "allow": ["items.list", "item_ledger.list"] }
+}
